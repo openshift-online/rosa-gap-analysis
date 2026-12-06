@@ -2,9 +2,12 @@
 """OpenShift release version utilities using release streams API."""
 
 import json
+import socket
 import sys
+import time
+from http.client import HTTPException
 from urllib.request import urlopen, Request
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 from common import log_info, log_error
 
@@ -27,6 +30,35 @@ _DIAGNOSTIC_SAMPLE_CHARS = 100
 
 # Punctuation a sanitized key name may keep, beyond ASCII letters and digits.
 _SAFE_KEY_PUNCTUATION = '.-_'
+
+# Both spellings of a socket timeout, which is how a fetch that timed out is
+# told apart from one that was refused or dropped. A read that times out
+# after the connection succeeded raises the timeout itself, unwrapped, while
+# a timeout during the connect arrives as URLError(timeout), so the two are
+# looked for in different places. socket.timeout is an alias of TimeoutError
+# from Python 3.10, but on the 3.9 this repository targets it is a plain
+# OSError: naming TimeoutError alone would report every timeout there as a
+# connection failure instead.
+_TIMEOUT_ERRORS = (TimeoutError, socket.timeout)
+
+# The phase each accepted-streams failure category belongs to: whether the
+# request itself failed or the body it returned could not be decoded. This
+# mapping is also where the category vocabulary is defined, so a diagnostic
+# cannot name a category nobody declared.
+_FAILURE_PHASES = {
+    'http_error': 'request',
+    'timeout': 'request',
+    'connection': 'request',
+    'invalid_json': 'decode',
+}
+
+# Longest elapsed time an accepted-streams diagnostic reports. The socket
+# timeout is per operation rather than per request, so a server trickling
+# bytes could otherwise keep a fetch — and this number — growing without
+# bound, which is the one way the line's width could follow the response. The
+# Prow steps running these checks time out in minutes, so the cap is not
+# reachable there; it only keeps the bound provable.
+_DIAGNOSTIC_ELAPSED_CAP_SECONDS = 999.9
 
 
 def stable_stream_for_version(version):
@@ -320,19 +352,93 @@ def get_latest_ga_version():
     return versions[-1]
 
 
+def _log_accepted_streams_failure(category, started, status=None):
+    """
+    Record one bounded, safe line describing a failed accepted-streams fetch.
+
+    Every field is either a module constant or a value this module produced,
+    so the line cannot grow with the response or carry anything the server
+    chose. Specifically:
+
+    - endpoint is ACCEPTED_STREAMS_API, the fixed public URL this module
+      always requests; it is named rather than derived so the artifact
+      identifies the dependency that failed without quoting a redirect target.
+    - phase says whether the request or the decode of its body failed, which
+      separates "the release controller did not answer" from "it answered with
+      something that is not JSON". It is looked up from the category rather
+      than passed in, so the two can never disagree.
+    - error is one of the fixed categories in _FAILURE_PHASES, never the
+      exception's own text: an OSError message can carry a resolved address,
+      an HTTPError's reason is server-supplied, and a malformed status line is
+      reported verbatim by http.client, newlines and all.
+    - http_status is the numeric HTTP status when the failure had one, and
+      "none" otherwise. Only an int is accepted, so no status text appears.
+    - elapsed separates an immediate refusal from a request that ran long,
+      which is what distinguishes an endpoint that is down from one that is
+      merely slow. Capped, so the line's width stays fixed.
+
+    No response header, body or cookie is logged, and none is read for this
+    line. The live endpoint publishes no request/trace correlation header to
+    allowlist — a 200 answers with content-type, date, transfer-encoding and a
+    router session cookie only — and a session cookie is a credential, so
+    there is no identifier here that would be both useful and safe to echo
+    into a public CI artifact.
+
+    Args:
+        category: fixed error category, a key of _FAILURE_PHASES
+        started: time.monotonic() reading taken before the request
+        status: numeric HTTP status, when the failure carried one
+    """
+    elapsed = min(time.monotonic() - started, _DIAGNOSTIC_ELAPSED_CAP_SECONDS)
+    status_text = str(status) if isinstance(status, int) else 'none'
+    log_error(f"Failed to fetch accepted release streams: endpoint={ACCEPTED_STREAMS_API} "
+              f"phase={_FAILURE_PHASES[category]} error={category} http_status={status_text} "
+              f"elapsed={elapsed:.1f}s")
+
+
 def fetch_accepted_streams():
     """
     Fetch all accepted release streams in a single API call.
 
+    One attempt, as before: the callers are resolvers invoked once per check,
+    and a retry here would multiply the timeout across a job rather than
+    report it. A failure is therefore final and exits 1, having logged exactly
+    one bounded diagnostic — see _log_accepted_streams_failure() for what that
+    line may and may not contain.
+
     Returns:
         dict: {"4-stable": ["4.22.0-rc.0", "4.21.11", ...], "4-dev-preview": [...]}
     """
+    started = time.monotonic()
     try:
         req = Request(ACCEPTED_STREAMS_API, headers={'User-Agent': 'gap-analysis-script'})
         with urlopen(req, timeout=10) as response:
-            return json.loads(response.read())
-    except (URLError, json.JSONDecodeError) as e:
-        log_error(f"Failed to fetch accepted release streams: {e}")
+            body = response.read()
+    except HTTPError as error:
+        # Caught before URLError, its base class, so the status survives.
+        _log_accepted_streams_failure('http_error', started, status=error.code)
+        sys.exit(1)
+    except (OSError, HTTPException) as error:
+        # Every other transport failure. urlopen wraps only what fails while
+        # connecting, as URLError(reason); a failure once the response is being
+        # read — a read that times out, a connection reset mid-body, a
+        # truncated or malformed response — arrives bare, which is how these
+        # used to escape and end the check in a traceback quoting the error.
+        # URLError is itself an OSError, so this one handler covers both
+        # shapes; only where the cause is found differs.
+        cause = error.reason if isinstance(error, URLError) else error
+        category = 'timeout' if isinstance(cause, _TIMEOUT_ERRORS) else 'connection'
+        _log_accepted_streams_failure(category, started)
+        sys.exit(1)
+
+    try:
+        return json.loads(body)
+    except (ValueError, RecursionError):
+        # ValueError covers both JSONDecodeError and the UnicodeDecodeError
+        # raised for bytes that are not text at all; RecursionError is what
+        # CPython's json scanner raises for a deeply nested body. Each would
+        # otherwise traceback on a response this module cannot use.
+        _log_accepted_streams_failure('invalid_json', started)
         sys.exit(1)
 
 

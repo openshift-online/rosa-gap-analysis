@@ -7,5 +7,11 @@ PyYAML==6.0.3
 # Template engine for report generation
 Jinja2==3.1.6
 
+# Release notes fleet-risk analysis (gap-release-notes-fleet-risk.py)
+# Deterministic catalog scan (no AI). Standalone SRE tool, not part of the
+# gap-analysis CI image (ci/Containerfile installs Jinja2 only).
+requests==2.34.2
+beautifulsoup4==4.15.0
+
 # Unit tests
 pytest==9.1.1

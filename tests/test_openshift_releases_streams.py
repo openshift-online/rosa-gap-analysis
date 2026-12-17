@@ -8,7 +8,13 @@ for 5.0.x in the hardcoded "4-stable" stream, so it reported
 All tests run offline against fixtures; no API is contacted.
 """
 
+import email.message
+import http.client
+import io
 import json
+import re
+import socket
+from urllib.error import HTTPError, URLError
 
 import pytest
 
@@ -18,6 +24,7 @@ from tests.fixtures.accepted_streams import (
     ACCEPTED_STREAMS,
     ACCEPTED_STREAMS_AT_GA,
     ACCEPTED_STREAMS_EMPTY_5,
+    as_json,
 )
 from tests.fixtures.sippy_releases import (
     MIXED_PRODUCT_LATEST_GA,
@@ -329,8 +336,19 @@ def test_ignored_key_diagnostic_survives_an_unexpected_payload(payload, capsys):
 
 # --- fetch_sippy_releases / fetch_sippy_ga_dates ----------------------------
 
-def _stub_sippy_response(monkeypatch, body):
-    """Stub urlopen with a context manager returning `body` as raw bytes."""
+def _stub_urlopen(monkeypatch, body=None, open_raises=None, read_raises=None):
+    """Stub the module's urlopen for one attempt.
+
+    `body` is what response.read() returns. `open_raises` is raised from
+    urlopen() itself and `read_raises` from the read, which is the difference
+    between a failure while connecting and one once the response is arriving
+    — urllib wraps only the first.
+
+    Returns the list of (request, kwargs) the stub was called with, so a test
+    can pin what was actually fetched and how often.
+    """
+    calls = []
+
     class _Response:
         def __enter__(self):
             return self
@@ -339,9 +357,23 @@ def _stub_sippy_response(monkeypatch, body):
             return False
 
         def read(self):
-            return body.encode()
+            if read_raises is not None:
+                raise read_raises
+            return body
 
-    monkeypatch.setattr(openshift_releases, "urlopen", lambda *a, **kw: _Response())
+    def _urlopen(request, **kwargs):
+        calls.append((request, kwargs))
+        if open_raises is not None:
+            raise open_raises
+        return _Response()
+
+    monkeypatch.setattr(openshift_releases, "urlopen", _urlopen)
+    return calls
+
+
+def _stub_sippy_response(monkeypatch, body):
+    """Stub urlopen with a context manager returning `body` as raw bytes."""
+    return _stub_urlopen(monkeypatch, body=body.encode())
 
 
 def test_fetch_sippy_releases_returns_the_whole_payload(monkeypatch):
@@ -557,3 +589,244 @@ def test_stream_lookup_diagnostic_names_public_api(capsys):
     err = capsys.readouterr().err
     assert openshift_releases.ACCEPTED_STREAMS_API in err
     assert "amd64.ocp.releases.ci.openshift.org" in err
+
+
+# --- fetch_accepted_streams failure diagnostics -----------------------------
+#
+# Every check resolves versions through this one call, so when the release
+# controller does not answer, the step log is all the triage there is. It used
+# to hold either the exception's own text or — for a read that timed out after
+# the connection succeeded, which arrives as a bare socket timeout rather than
+# URLError(timeout) — a traceback from an unhandled exception. One bounded line
+# now classifies the failure instead, and nothing the server sent reaches it.
+#
+# All of these are offline: urlopen is stubbed per test.
+
+_ACCEPTED_FAILURE_MARKER = "Failed to fetch accepted release streams"
+
+# What a sanitized diagnostic may ever name, so an added field has to be
+# considered here before it can reach a public artifact.
+_ALLOWED_FAILURE_FIELDS = {"endpoint", "phase", "error", "http_status", "elapsed"}
+
+
+def _accepted_failure_line(err):
+    """Return the single accepted-streams failure diagnostic, or None."""
+    lines = [line for line in err.splitlines() if _ACCEPTED_FAILURE_MARKER in line]
+    assert len(lines) <= 1, f"expected at most one failure line, got {lines}"
+    return lines[0] if lines else None
+
+
+def _failure_fields(line):
+    """Parse the `key=value` fields of a diagnostic line."""
+    return dict(part.split("=", 1) for part in line.split() if "=" in part)
+
+
+def _message_text(line):
+    """The diagnostic without log_error()'s terminal colour codes.
+
+    The budget below is a budget on what is written, and the escape sequences
+    are formatting rather than content, so they are removed before measuring.
+    """
+    return re.sub(r"\x1b\[[0-9;]*m", "", line)
+
+
+def _http_error(code, msg="Bad Gateway", headers=None, body=b""):
+    """Build an HTTPError the way urlopen raises one for a non-2xx status."""
+    hdrs = email.message.Message()
+    for name, value in (headers or {}).items():
+        hdrs[name] = value
+    return HTTPError(openshift_releases.ACCEPTED_STREAMS_API, code, msg, hdrs, io.BytesIO(body))
+
+
+def _expect_failure(monkeypatch, capsys, **stub):
+    """Run a failing fetch; return (parsed fields, raw stderr, urlopen calls)."""
+    calls = _stub_urlopen(monkeypatch, **stub)
+    with pytest.raises(SystemExit) as exc:
+        openshift_releases.fetch_accepted_streams()
+    assert exc.value.code == 1, "a failed fetch must keep its nonzero exit"
+
+    err = capsys.readouterr().err
+    line = _accepted_failure_line(err)
+    assert line is not None, "a failed fetch must leave exactly one diagnostic"
+    fields = _failure_fields(line)
+    assert set(fields) == _ALLOWED_FAILURE_FIELDS, fields
+    assert fields["endpoint"] == openshift_releases.ACCEPTED_STREAMS_API
+    assert re.fullmatch(r"\d+\.\d+s", fields["elapsed"]), fields["elapsed"]
+    # Fixed-shape by construction — the only variable parts are a status code
+    # and an elapsed time this module measured — so one bound covers them all,
+    # the same budget the other diagnostics in this module observe.
+    message = _message_text(line)
+    assert len(message) < 200, f"diagnostic is {len(message)} characters: {message}"
+    return fields, err, calls
+
+
+def test_accepted_streams_success_is_unchanged(monkeypatch, capsys):
+    """One attempt at the one endpoint, the same 10s timeout, the decoded
+    payload, and not a word on stderr."""
+    calls = _stub_urlopen(monkeypatch, body=as_json(ACCEPTED_STREAMS).encode())
+    assert openshift_releases.fetch_accepted_streams() == ACCEPTED_STREAMS
+
+    assert len(calls) == 1, "the fetch must make a single attempt"
+    request, kwargs = calls[0]
+    assert request.full_url == openshift_releases.ACCEPTED_STREAMS_API
+    assert request.get_header("User-agent") == "gap-analysis-script"
+    assert kwargs == {"timeout": 10}
+    assert _accepted_failure_line(capsys.readouterr().err) is None
+
+
+def test_accepted_streams_502_reports_the_numeric_status(monkeypatch, capsys):
+    """A gateway error: classified, with its status, once, and no retry."""
+    fields, err, calls = _expect_failure(monkeypatch, capsys, open_raises=_http_error(502))
+    assert fields["phase"] == "request"
+    assert fields["error"] == "http_error"
+    assert fields["http_status"] == "502"
+    assert len(calls) == 1, "a failed fetch must still make a single attempt"
+    assert "Bad Gateway" not in err, "the server's status text is not ours to log"
+
+
+def test_accepted_streams_unwrapped_read_timeout_is_a_failed_fetch(monkeypatch, capsys):
+    """A timeout during the read is raised bare, not as URLError(timeout).
+
+    That is the shape this handler used to miss, which ended the check in a
+    traceback instead of a diagnostic. SystemExit(1) here is the proof it is
+    now classified, with the nonzero exit preserved.
+    """
+    fields, err, _calls = _expect_failure(
+        # 192.0.2.0/24 is RFC 5737's documentation range, so the address here
+        # is unmistakably a fixture rather than a host anyone runs.
+        monkeypatch, capsys, read_raises=socket.timeout("timed out reading from 192.0.2.7:443")
+    )
+    assert fields["phase"] == "request"
+    assert fields["error"] == "timeout"
+    assert fields["http_status"] == "none"
+    assert "192.0.2.7" not in err, "an OSError's text can name an address"
+
+
+def test_timeout_errors_names_both_spellings_of_a_socket_timeout():
+    """socket.timeout is an alias of TimeoutError only from Python 3.10; on
+    the 3.9 this repository targets it is a plain OSError, so both have to be
+    named. The tests above run on one interpreter and cannot tell the two
+    apart, which is why membership is asserted directly."""
+    assert socket.timeout in openshift_releases._TIMEOUT_ERRORS
+    assert TimeoutError in openshift_releases._TIMEOUT_ERRORS
+
+
+def test_accepted_streams_connect_timeout_is_classified_as_a_timeout(monkeypatch, capsys):
+    """A timeout while connecting arrives wrapped in URLError instead, and is
+    read out of .reason rather than off the exception itself."""
+    fields, _err, _calls = _expect_failure(
+        monkeypatch, capsys, open_raises=URLError(socket.timeout("timed out"))
+    )
+    assert fields["error"] == "timeout"
+    assert fields["http_status"] == "none"
+
+
+def test_accepted_streams_connection_failure_is_distinguished(monkeypatch, capsys):
+    """A refused connection is a different failure from a timed-out one, and
+    the OSError's text — which can name a resolved address — stays out."""
+    refused = ConnectionRefusedError(111, "Connection refused")
+    fields, err, _calls = _expect_failure(monkeypatch, capsys, open_raises=URLError(refused))
+    assert fields["phase"] == "request"
+    assert fields["error"] == "connection"
+    assert fields["http_status"] == "none"
+    assert "Connection refused" not in err
+
+
+@pytest.mark.parametrize("failure", [
+    ConnectionResetError(104, "Connection reset by peer"),
+    http.client.IncompleteRead(b"{", 4096),
+    http.client.RemoteDisconnected("Remote end closed connection without response"),
+    http.client.BadStatusLine("HTTP/1.1 200 OK\n[ERROR] forged line"),
+])
+def test_accepted_streams_broken_response_is_a_failed_fetch(monkeypatch, capsys, failure):
+    """A connection dropped or mangled mid-response is raised bare like the
+    read timeout, so it needs the same handling: one classified line, a
+    nonzero exit, and none of the exception's text — a malformed status line
+    is server-supplied, newlines included."""
+    fields, err, _calls = _expect_failure(monkeypatch, capsys, read_raises=failure)
+    assert fields["phase"] == "request"
+    assert fields["error"] == "connection"
+    assert fields["http_status"] == "none"
+    for leaked in ("reset by peer", "IncompleteRead", "Remote end", "forged"):
+        assert leaked not in err
+
+
+@pytest.mark.parametrize("body", [
+    b"<html><head><title>502 Bad Gateway</title></head></html>",
+    b"",
+    b"\xff\xfe not utf-8 at all",
+    # Nesting deep enough to exhaust the json scanner, which raises a
+    # RecursionError rather than a JSONDecodeError on some interpreters.
+    b"[" * 20000,
+])
+def test_accepted_streams_undecodable_body_is_a_decode_failure(monkeypatch, capsys, body):
+    """A 200 carrying an error page, nothing, or bytes that are not even text
+    is reported as a decode failure rather than a traceback — and the body
+    itself is never quoted."""
+    fields, err, _calls = _expect_failure(monkeypatch, capsys, body=body)
+    assert fields["phase"] == "decode"
+    assert fields["error"] == "invalid_json"
+    assert fields["http_status"] == "none"
+    assert "html" not in err.lower()
+
+
+def test_accepted_streams_diagnostic_quotes_nothing_from_the_response(monkeypatch, capsys):
+    """A hostile response cannot forge a log line, leak a credential, or grow
+    the diagnostic: headers, body and status text are never read for it."""
+    hostile_headers = {
+        "Set-Cookie": "session=s3cr3t-session-value; HttpOnly",
+        "X-Request-Id": "req-0001\n[ERROR] forged line",
+        "Authorization": "Bearer s3cr3t-token",
+    }
+    hostile_body = b"\n[ERROR] forged body line " + b"x" * 500
+    fields, err, _calls = _expect_failure(
+        monkeypatch,
+        capsys,
+        open_raises=_http_error(
+            503,
+            msg="Service Unavailable\n[ERROR] forged status text",
+            headers=hostile_headers,
+            body=hostile_body,
+        ),
+    )
+    assert fields["error"] == "http_error"
+    assert fields["http_status"] == "503"
+    for leaked in ("s3cr3t", "forged", "Set-Cookie", "session=", "Bearer", "xxx", "req-0001"):
+        assert leaked not in err, f"{leaked!r} reached the log"
+
+
+def _fake_clock(monkeypatch, *readings):
+    """Drive the module's clock from a fixed script, so elapsed is exact.
+
+    The module's own `time` reference is replaced rather than the stdlib
+    module's `monotonic` attribute: patching the attribute would hand this
+    two-reading script to every other caller in the process for the duration
+    of the test, pytest's own included.
+    """
+    class _Clock:
+        monotonic = staticmethod(iter(readings).__next__)
+
+    monkeypatch.setattr(openshift_releases, "time", _Clock)
+
+
+def test_accepted_streams_elapsed_is_measured_from_before_the_request(monkeypatch, capsys):
+    """The elapsed field is the point of the diagnostic on a slow endpoint, so
+    it is pinned rather than shape-checked: the clock is read once before the
+    request and once when the line is written."""
+    _fake_clock(monkeypatch, 100.0, 102.5)
+    fields, _err, _calls = _expect_failure(
+        monkeypatch, capsys, read_raises=socket.timeout("timed out")
+    )
+    assert fields["elapsed"] == "2.5s"
+
+
+def test_accepted_streams_elapsed_is_capped(monkeypatch, capsys):
+    """The socket timeout is per operation, so a trickling server can keep a
+    fetch running far past it. The cap is what keeps the line's width fixed
+    rather than following the response."""
+    _fake_clock(monkeypatch, 0.0, 86400.0)
+    fields, _err, _calls = _expect_failure(
+        monkeypatch, capsys, read_raises=socket.timeout("timed out")
+    )
+    expected = f"{openshift_releases._DIAGNOSTIC_ELAPSED_CAP_SECONDS:.1f}s"
+    assert fields["elapsed"] == expected

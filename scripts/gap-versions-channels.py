@@ -44,6 +44,32 @@ OUTCOME_OK_EMPTY_UPSTREAM = 'ok_empty_upstream'
 OUTCOME_OK_ALL_FILTERED = 'ok_all_filtered'
 OUTCOME_ERROR = 'error'
 
+# The OCM marketplace lookups (ROSA Classic `rosa_enabled`, OSD GCP
+# `gcp_marketplace_enabled`) are separate OCM CLI calls from the channel queries
+# above, and their outcome never reached the artifact: a successful lookup with
+# no matching version and a failed lookup both left the enablement flag at None.
+# The ROSA HCP lookups are a third marketplace category and are deliberately out
+# of scope here — this evidence covers the OCM-backed lookups only.
+#
+# At most one attempt per channel per role runs (target, baseline, and the
+# baseline minor fallback), so the attempt list is structurally bounded; the cap
+# below is the production maximum, kept explicit so the artifact stays bounded
+# if the channel sets ever grow.
+MARKETPLACE_ATTEMPT_LIMIT = 3 * len(GA_CHANNELS)
+
+# Whether the OCM lookups ran at all (`lookup_status`).
+MKT_SKIPPED = 'skipped_not_attempted'
+MKT_ATTEMPTED = 'attempted'
+
+# How one enablement flag was resolved (`record_resolution`), mirroring exactly
+# the flag the report carries so the artifact stays self-consistent. MKT_SKIPPED
+# is also used here, for a role whose lookup never ran.
+MKT_ENABLED = 'enabled'
+MKT_ENABLED_MINOR_FALLBACK = 'enabled_via_minor_fallback'
+MKT_DISABLED = 'disabled'
+MKT_RECORD_NOT_FOUND = 'record_not_found'
+MKT_LOOKUP_FAILED = 'lookup_failed'
+
 
 def _bounded_text(value):
     """Cap a recorded query string so no evidence field can grow unbounded."""
@@ -78,9 +104,12 @@ def _mark_attempt_error(attempt, error_kind):
     return attempt
 
 
-def _input_error_attempt(check, error_kind):
+def _input_error_attempt(check, error_kind, role=None):
     """Provenance for a request rejected before any CLI was invoked."""
-    return _mark_attempt_error(_new_attempt('input', {'check': check}), error_kind)
+    attempt = _new_attempt('input', {'check': check})
+    if role is not None:
+        attempt['role'] = role
+    return _mark_attempt_error(attempt, error_kind)
 
 
 def _sanitize_version_tokens(values):
@@ -103,12 +132,18 @@ def _sanitize_version_tokens(values):
     return sample, unparsable
 
 
-def _record_attempt_filtering(attempt, upstream_ids, matched):
-    """Record upstream-versus-filtered counts for a successful attempt."""
+def _mark_attempt_ok(attempt, upstream_item_count, matched_count):
+    """Promote an attempt to success once the CLI has actually answered."""
     attempt['status'] = 'ok'
     attempt['error_kind'] = None
-    attempt['upstream_item_count'] = len(upstream_ids)
-    attempt['matched_count'] = len(matched)
+    attempt['upstream_item_count'] = upstream_item_count
+    attempt['matched_count'] = matched_count
+    return attempt
+
+
+def _record_attempt_filtering(attempt, upstream_ids, matched):
+    """Record upstream-versus-filtered counts for a successful attempt."""
+    _mark_attempt_ok(attempt, len(upstream_ids), len(matched))
     matched_set = set(matched)
     filtered_out = [raw_id for raw_id in upstream_ids if raw_id not in matched_set]
     attempt['filtered_out_count'] = len(filtered_out)
@@ -382,16 +417,130 @@ def is_ocm_authenticated():
         return False
 
 
-def fetch_ocm_versions(minor_version, channel_group='stable'):
-    """Fetch versions from OCM API for a minor version and channel group."""
+def _new_marketplace_attempt(source, role, query):
+    """Provenance record for one marketplace lookup, tagged with the role it serves."""
+    attempt = _new_attempt(source, query)
+    attempt['role'] = role
+    return attempt
+
+
+def _new_marketplace_evidence():
+    """Empty OCM marketplace lookup provenance, pre-marked as not attempted.
+
+    Fails closed: until the OCM authentication gate passes and a lookup runs,
+    every record reads as skipped rather than as an absent version record.
+    record_resolution is keyed like the marketplace sections it describes —
+    'aws' for ROSA Classic (rosa_enabled), 'gcp' for OSD GCP
+    (gcp_marketplace_enabled) — so a consumer needs no translation table.
+    """
+    return {
+        'ocm_authenticated': False,
+        'lookup_status': MKT_SKIPPED,
+        'attempts': [],
+        'attempts_omitted': 0,
+        'record_resolution': {
+            'aws': {'baseline': MKT_SKIPPED, 'target': MKT_SKIPPED},
+            'gcp': {'baseline': MKT_SKIPPED, 'target': MKT_SKIPPED},
+        },
+        'summary': {
+            'queries': 0,
+            OUTCOME_OK_NONEMPTY: 0,
+            OUTCOME_OK_EMPTY_UPSTREAM: 0,
+            'errors': 0,
+            'error_kinds': {},
+        },
+    }
+
+
+def _record_marketplace_attempt(evidence, attempt):
+    """Append one bounded attempt and fold it into the running counters.
+
+    The counters cover every attempt, including any dropped once the attempt
+    list hits MARKETPLACE_ATTEMPT_LIMIT, so the totals never under-report.
+    """
+    if len(evidence['attempts']) < MARKETPLACE_ATTEMPT_LIMIT:
+        evidence['attempts'].append(attempt)
+    else:
+        evidence['attempts_omitted'] += 1
+
+    summary = evidence['summary']
+    summary['queries'] += 1
+    # Marketplace lookups apply no local filter, so a successful attempt is
+    # either non-empty or empty upstream. Anything else counts as an error
+    # rather than colliding with an unrelated counter (same rule as the channel
+    # summary), which keeps ok_* + errors == queries true by construction.
+    outcome = _attempt_outcome(attempt) if attempt['status'] == 'ok' else OUTCOME_ERROR
+    if outcome in (OUTCOME_OK_NONEMPTY, OUTCOME_OK_EMPTY_UPSTREAM):
+        summary[outcome] += 1
+    else:
+        summary['errors'] += 1
+        kind = attempt['error_kind'] or 'unknown'
+        summary['error_kinds'][kind] = summary['error_kinds'].get(kind, 0) + 1
+    return attempt
+
+
+def _lookup_error_kind(exc):
+    """Map a marketplace lookup exception to its sanitized error category."""
+    if isinstance(exc, subprocess.TimeoutExpired):
+        return 'timeout'
+    if isinstance(exc, json.JSONDecodeError):
+        return 'invalid_json'
+    if isinstance(exc, FileNotFoundError):
+        return 'cli_not_found'
+    return 'unknown'
+
+
+def _resolve_marketplace_record(enabled_flag, lookup_failed, via_minor_fallback=False):
+    """Classify how one marketplace enablement flag was resolved.
+
+    True/False are reported as the explicit upstream flag; None means no record
+    was matched, which is only trustworthy when every lookup for that role
+    succeeded — otherwise the absence is a lookup failure, not a missing record.
+    """
+    if enabled_flag is True:
+        return MKT_ENABLED_MINOR_FALLBACK if via_minor_fallback else MKT_ENABLED
+    if enabled_flag is False:
+        return MKT_DISABLED
+    return MKT_LOOKUP_FAILED if lookup_failed else MKT_RECORD_NOT_FOUND
+
+
+def summarize_marketplace_ocm_evidence(marketplace_analysis):
+    """Report-summary view of the OCM marketplace provenance.
+
+    The same record the marketplace section carries, minus the per-attempt list,
+    so the report summary stays compact while keeping the resolution of every
+    enablement flag and the aggregate counters.
+    """
+    evidence = (marketplace_analysis or {}).get('ocm_query_evidence') or {}
+    if not evidence:
+        return {}
+    return {key: value for key, value in evidence.items() if key != 'attempts'}
+
+
+def fetch_ocm_versions_with_evidence(minor_version, channel_group='stable', role='target'):
+    """Fetch marketplace version records and the provenance of that one lookup.
+
+    Same command, parameters, timeout and single-attempt policy as
+    fetch_ocm_versions. Returns (items, attempt) where attempt is the bounded,
+    sanitized record: no raw stdout/stderr or exception text is ever retained.
+    """
     if not re.match(r'^\d+\.\d+$', minor_version):
         log_warning(f"Invalid minor version format: {minor_version}")
-        return []
+        return [], _input_error_attempt('minor_version_format', 'invalid_minor_version', role=role)
     if not re.match(r'^[a-z]+$', channel_group):
         log_warning(f"Invalid channel group format: {channel_group}")
-        return []
+        return [], _input_error_attempt('channel_group_format', 'invalid_channel_group', role=role)
+
+    search = f"raw_id like '{minor_version}%' and channel_group='{channel_group}'"
+    attempt = _new_marketplace_attempt('ocm', role, {
+        'command': 'ocm get',
+        'endpoint': '/api/clusters_mgmt/v1/versions',
+        'search': search,
+        'size': 100,
+        'order': 'raw_id desc',
+        'channel_group': channel_group,
+    })
     try:
-        search = f"raw_id like '{minor_version}%' and channel_group='{channel_group}'"
         result = subprocess.run(
             ['ocm', 'get', '/api/clusters_mgmt/v1/versions',
              '--parameter', f'search={search}',
@@ -400,12 +549,26 @@ def fetch_ocm_versions(minor_version, channel_group='stable'):
             capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30
         )
         if result.returncode != 0:
-            return []
+            return [], _mark_attempt_error(attempt, 'exit_code')
         data = json.loads(result.stdout)
-        return data.get('items', [])
+        items = data.get('items', [])
+        # No local filter is applied here, so every returned record counts as
+        # matched; whether one of them is *the* version is recorded per role in
+        # record_resolution, not in this attempt.
+        _mark_attempt_ok(attempt, len(items), len(items))
+        return items, attempt
     except (subprocess.TimeoutExpired, json.JSONDecodeError, FileNotFoundError) as e:
         log_warning(f"Failed to fetch OCM versions for {minor_version} ({channel_group}): {e}")
-        return []
+        return [], _mark_attempt_error(attempt, _lookup_error_kind(e))
+
+
+def fetch_ocm_versions(minor_version, channel_group='stable'):
+    """Fetch versions from OCM API for a minor version and channel group.
+
+    Callers that also need lookup provenance use fetch_ocm_versions_with_evidence().
+    """
+    items, _attempt = fetch_ocm_versions_with_evidence(minor_version, channel_group)
+    return items
 
 
 def fetch_rosa_hcp_versions(minor_version, channel_group='candidate'):
@@ -458,8 +621,10 @@ def analyze_marketplace_availability(baseline_minor, target_minor, baseline_full
             'baseline': {'version': baseline_full, 'gcp_marketplace_enabled': None, 'channel_group': None, 'skipped': skip_gcp_baseline},
             'target': {'version': target_full, 'gcp_marketplace_enabled': None, 'channel_group': None, 'skipped': skip_gcp_target},
             'target_minor_versions': [],
-        }
+        },
+        'ocm_query_evidence': _new_marketplace_evidence(),
     }
+    evidence = result['ocm_query_evidence']
 
     # ROSA HCP check via ROSA CLI (doesn't require OCM auth)
     log_info("Checking ROSA HCP availability via ROSA CLI...")
@@ -490,10 +655,17 @@ def analyze_marketplace_availability(baseline_minor, target_minor, baseline_full
         return result
 
     result['available'] = True
+    evidence['ocm_authenticated'] = True
+    evidence['lookup_status'] = MKT_ATTEMPTED
     log_info("OCM authenticated — checking ROSA Classic and OSD GCP marketplace availability")
 
+    target_lookup_failed = False
+    baseline_lookup_failed = False
+
     for channel_group in target_channels:
-        versions = fetch_ocm_versions(target_minor, channel_group)
+        versions, attempt = fetch_ocm_versions_with_evidence(target_minor, channel_group, role='target')
+        _record_marketplace_attempt(evidence, attempt)
+        target_lookup_failed = target_lookup_failed or attempt['status'] != 'ok'
         for v in versions:
             raw_id = v.get('id', '').replace('openshift-v', '')
             version_info = {
@@ -517,7 +689,9 @@ def analyze_marketplace_availability(baseline_minor, target_minor, baseline_full
                     result['gcp']['target']['channel_group'] = channel_group
 
     for channel_group in baseline_channels:
-        versions = fetch_ocm_versions(baseline_minor, channel_group)
+        versions, attempt = fetch_ocm_versions_with_evidence(baseline_minor, channel_group, role='baseline')
+        _record_marketplace_attempt(evidence, attempt)
+        baseline_lookup_failed = baseline_lookup_failed or attempt['status'] != 'ok'
         for v in versions:
             raw_id = v.get('id', '').replace('openshift-v', '')
             if raw_id == baseline_full or raw_id == f"{baseline_full}-{channel_group}":
@@ -531,11 +705,16 @@ def analyze_marketplace_availability(baseline_minor, target_minor, baseline_full
             break
 
     # Fallback: if exact baseline version not found, check any version for that minor
+    baseline_via_minor_fallback = False
     if result['aws']['baseline']['rosa_enabled'] is None:
         for channel_group in baseline_channels:
-            versions = fetch_ocm_versions(baseline_minor, channel_group)
+            versions, attempt = fetch_ocm_versions_with_evidence(
+                baseline_minor, channel_group, role='baseline_minor_fallback')
+            _record_marketplace_attempt(evidence, attempt)
+            baseline_lookup_failed = baseline_lookup_failed or attempt['status'] != 'ok'
             for v in versions:
                 if v.get('rosa_enabled', False):
+                    baseline_via_minor_fallback = True
                     raw_id = v.get('id', '').replace('openshift-v', '')
                     result['aws']['baseline']['rosa_enabled'] = True
                     result['aws']['baseline']['channel_group'] = channel_group
@@ -547,6 +726,25 @@ def analyze_marketplace_availability(baseline_minor, target_minor, baseline_full
                     break
             if result['aws']['baseline']['rosa_enabled'] is not None:
                 break
+
+    # Record how each marketplace flag was resolved, so a null enablement flag
+    # can be read as "no record matched" or "the lookup never answered" instead
+    # of the two collapsing into one indistinguishable null. A GCP record left
+    # unresolved by the rosa_enabled-only minor fallback reads as record_not_found,
+    # matching the null the report carries for it.
+    resolution = evidence['record_resolution']
+    resolution['aws']['target'] = _resolve_marketplace_record(
+        result['aws']['target']['rosa_enabled'], target_lookup_failed)
+    resolution['aws']['baseline'] = _resolve_marketplace_record(
+        result['aws']['baseline']['rosa_enabled'], baseline_lookup_failed,
+        via_minor_fallback=baseline_via_minor_fallback)
+    if not skip_gcp_target:
+        resolution['gcp']['target'] = _resolve_marketplace_record(
+            result['gcp']['target']['gcp_marketplace_enabled'], target_lookup_failed)
+    if not skip_gcp_baseline:
+        resolution['gcp']['baseline'] = _resolve_marketplace_record(
+            result['gcp']['baseline']['gcp_marketplace_enabled'], baseline_lookup_failed,
+            via_minor_fallback=baseline_via_minor_fallback)
 
     return result
 
@@ -821,6 +1019,7 @@ Exit Codes:
             'gcp_skipped': skip_gcp_target,
             'api_errors': api_errors,
             'channel_query_evidence': channel_analysis.get('query_evidence_summary', {}),
+            'marketplace_ocm_query_evidence': summarize_marketplace_ocm_evidence(marketplace_analysis),
         }
     }
 

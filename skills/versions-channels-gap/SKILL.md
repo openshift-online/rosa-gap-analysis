@@ -72,6 +72,11 @@ jq '.marketplace' reports/gap-analysis-versions-channels_*.json
 jq '.summary.channel_query_evidence' reports/gap-analysis-versions-channels_*.json
 jq '.channel_availability.target.channels | map_values(.query_evidence)' \
   reports/gap-analysis-versions-channels_*.json
+
+# Why is a marketplace flag null? (record not found vs lookup failed vs not attempted)
+jq '.summary.marketplace_ocm_query_evidence.record_resolution' \
+  reports/gap-analysis-versions-channels_*.json
+jq '.marketplace.ocm_query_evidence.attempts' reports/gap-analysis-versions-channels_*.json
 ```
 
 ## Output

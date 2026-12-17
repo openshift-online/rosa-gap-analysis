@@ -329,6 +329,39 @@ jq '.channel_availability.target.channels | map_values(.query_evidence)' \
   gap-analysis-versions-channels_*.json
 ```
 
+**OCM marketplace lookup provenance (diagnostics only — never affects the result):**
+
+The ROSA Classic (`rosa_enabled`) and OSD GCP (`gcp_marketplace_enabled`) lookups are separate
+OCM calls from the channel queries, and a null flag used to mean three different things at once.
+`marketplace.ocm_query_evidence` (full record, including attempts) and
+`summary.marketplace_ocm_query_evidence` (same record without the attempt list) say which.
+ROSA HCP is a third marketplace category and is **not** covered here: it is queried through the
+`rosa` CLI and its failures are logged only.
+
+| Field | Meaning |
+|-------|---------|
+| `ocm_authenticated` / `lookup_status` | Whether the OCM gate passed; `skipped_not_attempted` until it does, then `attempted` |
+| `record_resolution.{aws,gcp}.{baseline,target}` | Keyed like the `marketplace.aws` / `marketplace.gcp` sections it describes. `enabled` / `disabled` (explicit upstream flag), `enabled_via_minor_fallback` (baseline resolved by the any-version-for-that-minor fallback), `record_not_found` (every lookup succeeded, none carried the version), `lookup_failed` (a lookup for that role errored, so absence is not evidence), `skipped_not_attempted` (OCM not authenticated, or OSD GCP on a 5.x version) |
+| `attempts[].source` / `role` | `ocm`, or `input` when format validation rejected the request before any CLI ran; `role` is `baseline`, `target`, or `baseline_minor_fallback` |
+| `attempts[].status` | `ok` when `error_kind` is `null`, otherwise `error` |
+| `attempts[].query` | Query shape only, each value capped at 120 characters — `command`, `endpoint`, `search`, `size`, `order`, `channel_group`; `check` for an `input` rejection |
+| `attempts[].error_kind` | Sanitized failure category: `exit_code`, `timeout`, `cli_not_found`, `invalid_json`, `invalid_minor_version`, `invalid_channel_group` |
+| `attempts[].upstream_item_count` / `matched_count` | Records the lookup returned. Unlike a channel query, the marketplace lookup applies no local filter, so the two are always equal and `filtered_out_count` / `filtered_out_sample` / `filtered_out_unparsable_count` stay zero and empty. Whether one of those records is *the* version is reported in `record_resolution`, not here |
+| `attempts_omitted` | Attempts beyond the cap of `3 × len(GA_CHANNELS)` (target + baseline + minor fallback, one per channel); the counters below still include them |
+| `summary` | `queries`, `ok_nonempty`, `ok_empty_upstream`, `errors`, and an `error_kinds` histogram, where `ok_* + errors == queries` |
+
+Same allowlist rule as the channel evidence: no raw stdout/stderr, headers, environment or
+credential-bearing request data is ever copied into it. These fields are JSON diagnostics; the
+HTML report is unchanged.
+
+Triage example:
+
+```bash
+# Marketplace flag is null — missing record, failed lookup, or never attempted?
+jq '.summary.marketplace_ocm_query_evidence.record_resolution' gap-analysis-versions-channels_*.json
+jq '.marketplace.ocm_query_evidence.attempts' gap-analysis-versions-channels_*.json
+```
+
 ### Check 7: OCM Version Gates
 
 **What it analyzes:**

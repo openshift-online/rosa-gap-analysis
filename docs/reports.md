@@ -106,6 +106,7 @@ Generates:
 - Channel availability across OCM channels (candidate/fast/stable/eus)
 - Marketplace availability (ROSA Classic, ROSA HCP, OSD GCP)
 - Channel query provenance (`summary.channel_query_evidence` and per-channel `query_evidence`) — which CLI answered, upstream-empty versus locally-filtered counts, and sanitized error kinds; diagnostics only, see [validation-checks.md](validation-checks.md#check-6-versions--channels)
+- OCM marketplace lookup provenance (`marketplace.ocm_query_evidence` and `summary.marketplace_ocm_query_evidence`) — how each ROSA Classic / OSD GCP enablement flag was resolved (explicit flag, no matching record, failed lookup, or not attempted) and the sanitized error kinds behind a failure; JSON diagnostics only, see [validation-checks.md](validation-checks.md#check-6-versions--channels)
 - Timestamp and version information
 
 ### OCM Version Gate Gap Analysis (Check 7)

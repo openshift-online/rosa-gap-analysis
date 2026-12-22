@@ -27,16 +27,16 @@ Identifies changes between OpenShift versions through 13 validation checks:
 - **Check 8:** Feature Gates - Tracks feature additions, removals, and default enablement changes (informational only, always PASS)
 
 **Check 9: API Resources and CRD Diff Validation (Informational)**
-- **Check 9:** API Resources and CRD Diff Validation - Compares live ROSA API resources and CRDs (HCP, Classic, and OSD GCP; OSD GCP skipped for 5.x; informational; SKIP if snapshots are missing)
+- **Check 9:** API Resources and CRD Diff Validation - Compares live ROSA API resources and CRDs (HCP, Classic, and OSD GCP; OSD GCP skipped for 5.1+ (5.0 supports GCP); informational; SKIP if snapshots are missing)
 
 **Check 10: Critical Alerts Diff Validation (Informational)**
 - **Check 10:** Critical Alerts Diff Validation - Compares live PrometheusRule alerts and recommends inherit / silence / review (informational; SKIP if snapshots are missing)
 
 **Check 11: Cluster Install and Delete Validation (Informational)**
-- **Check 11:** Cluster Install and Delete Validation - Compares live ClusterOperator/node install health from rosa-e2e post-phase snapshots (HCP, Classic, and OSD GCP; OSD GCP skipped for 5.x; informational; SKIP if snapshots are missing). Delete-duration metrics are not in the snapshot yet.
+- **Check 11:** Cluster Install and Delete Validation - Compares live ClusterOperator/node install health from rosa-e2e post-phase snapshots (HCP, Classic, and OSD GCP; OSD GCP skipped for 5.1+ (5.0 supports GCP); informational; SKIP if snapshots are missing). Delete-duration metrics are not in the snapshot yet.
 
 **Check 12: Target E2E Validation and alert monitoring (Hybrid)**
-- **Check 12:** Target E2E Validation and alert monitoring - Consumes target-version rosa-e2e JUnit from HCP, Classic, and OSD GCP. Ordinary failed tests are reported as FAIL in the report and do not fail the job. Missing JUnit is SKIP. OSD GCP is skipped for OpenShift 5.x. Alert monitoring is a hard gate: a present-and-failing `VerifyNoCriticalAlerts` fails the check (exit 1). The alert-monitoring subsection is SKIP (and does not fail the job) when the test is absent from a JUnit **or** present but Ginkgo-skipped (did not run); it is PASS only when it actually ran and passed.
+- **Check 12:** Target E2E Validation and alert monitoring - Consumes target-version rosa-e2e JUnit from HCP, Classic, and OSD GCP. Ordinary failed tests are reported as FAIL in the report and do not fail the job. Missing JUnit is SKIP. OSD GCP is skipped for OpenShift 5.1+ (5.0 supports GCP). Alert monitoring is a hard gate: a present-and-failing `VerifyNoCriticalAlerts` fails the check (exit 1). The alert-monitoring subsection is SKIP (and does not fail the job) when the test is absent from a JUnit **or** present but Ginkgo-skipped (did not run); it is PASS only when it actually ran and passed.
 
 **Check 13: Upgrade Validation from Y-1 to Y with E2E Tests**
 - **Check 13:** Upgrade Validation from Y-1 to Y with E2E Tests - Consumes rosa-e2e HCP, Classic, and OSD GCP Y-1 upgrade periodics. Failed post-upgrade e2e or unhealthy ClusterOperators FAIL. Duration comes from upgrade-metrics.json or finished.json. Missing JUnit is SKIP.
@@ -130,11 +130,11 @@ fi
 
 **API Resources and CRD:**
 - Prow GCS artifacts from live HCP, Classic, and OSD GCP cluster snapshots
-- HCP, Classic, and OSD GCP live cluster discovery + CRD lists (OSD GCP skipped for 5.x)
+- HCP, Classic, and OSD GCP live cluster discovery + CRD lists (OSD GCP skipped for 5.1+; 5.0 supports GCP)
 
 **Critical Alerts:**
 - Prow GCS artifacts from live HCP, Classic, and OSD GCP PrometheusRule snapshots
-- Flattened PrometheusRule alerting rules (HCP, Classic, and OSD GCP; OSD GCP skipped for 5.x)
+- Flattened PrometheusRule alerting rules (HCP, Classic, and OSD GCP; OSD GCP skipped for 5.1+; 5.0 supports GCP)
 
 **Cluster Install, Target E2E, Upgrade E2E (checks 11–13):**
 - Prow GCS: ClusterOperator/node snapshots, `junit-rosa-e2e.xml`, Y-1 upgrade periodics

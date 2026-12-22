@@ -160,27 +160,29 @@ I've detected a new gap script. Let me orchestrate all the related changes.
 4. **Standard checks (#1–#7, #13)** exit 1 on validation FAIL
 5. **Execution errors** on any script (including informational) exit 1 and fail `gap-all.sh`
 
-## Version 5.x Platform Rules
+## Version Platform Rules (GCP support)
 
-OpenShift 5.x is **AWS/STS-only** — all GCP/WIF checks must be skipped for 5.x+ versions. Checks #9–#12 use `--topology hcp`, `--topology classic`, and `--topology osd-gcp`; each topology is compared to itself. OSD GCP snapshots/JUnit are skipped when either compared minor is 5.x (5.x has no OSD GCP fresh-install jobs). Check #13 covers HCP, Classic, and OSD GCP (`osd-gcp-upgrade-staging-y-minus-1`); missing JUnit is SKIP. For **5.x targets**, upgrade validation is HCP/Classic only as a product path (OSD GCP → 5.x is not supported; expect SKIP). Treat 5.0 as another OpenShift version with those conditions.
+GCP/WIF is supported for **all 4.x and for 5.0**. OpenShift **5.1+** is **AWS/STS-only** — all GCP/WIF checks must be skipped for 5.1+ versions. Checks #9–#12 use `--topology hcp`, `--topology classic`, and `--topology osd-gcp`; each topology is compared to itself. OSD GCP snapshots/JUnit are skipped when either compared minor is 5.1+ (5.1+ has no OSD GCP fresh-install jobs; 5.0 does). Check #13 covers HCP, Classic, and OSD GCP (`osd-gcp-upgrade-staging-y-minus-1`); missing JUnit is SKIP. For **5.1+ targets**, upgrade validation is HCP/Classic only as a product path (OSD GCP → 5.1+ is not supported; expect SKIP). Treat 5.0 as another OpenShift version **with GCP support**.
 
-**Detection:** Use `is_version_5x(minor_version)` from `scripts/lib/common.py`. Returns `True` when major version ≥ 5.
+**Detection:** Use `is_gcp_supported(minor_version)` from `scripts/lib/common.py` for every GCP/WIF skip decision. Returns `True` for 4.x and 5.0, `False` for 5.1+. Do **not** use `is_version_5x()` to gate GCP — that is a literal "major ≥ 5" check and would wrongly skip 5.0.
 
-**Marketplace per-version skip:** GCP marketplace/WIF skip is applied per-version, not globally. For a 4.22 → 5.0 upgrade, baseline 4.22 still gets GCP marketplace/WIF checked; only the 5.0 side is skipped. Use `skip_gcp_baseline` and `skip_gcp_target` separately — never a single `skip_gcp` flag. Snapshot Checks #9–#12 are different: OSD GCP is skipped for the whole comparison when any compared minor is 5.x. Check #13 includes OSD GCP for **4.x** upgrade paths; for 5.x targets prefer HCP/Classic examples (OSD GCP → 5.x is not a product path; missing JUnit → SKIP).
+**Marketplace per-version skip:** GCP marketplace/WIF skip is applied per-version, not globally. For a 4.22 → 5.0 upgrade, both sides support GCP, so both get GCP marketplace/WIF checked. For a 4.23 → 5.1 upgrade, baseline 4.23 still gets GCP marketplace/WIF checked; only the 5.1 side is skipped. Use `skip_gcp_baseline` and `skip_gcp_target` separately (each `not is_gcp_supported(minor)`) — never a single `skip_gcp` flag. Snapshot Checks #9–#12 are different: OSD GCP is skipped for the whole comparison when any compared minor is 5.1+. Check #13 includes OSD GCP for 4.x and 5.0 upgrade paths; for 5.1+ targets prefer HCP/Classic examples (OSD GCP → 5.1+ is not a product path; missing JUnit → SKIP).
 
 | Script | Guard Pattern | What's Skipped |
 |--------|--------------|----------------|
-| `gap-gcp-wif.py` | Early exit block (same pattern as `< 4.16` skip) with dummy PASS/SKIP report | All GCP WIF validation |
-| `gap-ocm-version-gate.py` | `skipped_labels` set excludes `api.openshift.com/gate-wif` for `target_minor.startswith("5.")` | WIF gate comparison |
-| `gap-versions-channels.py` | `skip_gcp_baseline` / `skip_gcp_target` per-version flags passed to `analyze_marketplace_availability()` | GCP marketplace data for each 5.x version individually |
-| `gap-api-resources.py` | HCP vs HCP (hosted + management when present), Classic vs Classic, OSD GCP vs OSD GCP | Missing snapshot; OSD GCP on 5.x |
-| `gap-critical-alerts.py` | Same as Check #9 | Missing snapshot; OSD GCP on 5.x |
-| `gap-cluster-install.py` | Same as Check #9 | Missing snapshot; OSD GCP on 5.x |
-| `gap-e2e-validation.py` | Target-only HCP, Classic, and OSD GCP JUnit | Missing target JUnit; OSD GCP on 5.x |
+| `gap-gcp-wif.py` | Early exit block (same pattern as `< 4.16` skip) with dummy PASS/SKIP report, gated on `not is_gcp_supported(target_minor)` | All GCP WIF validation (5.1+ only) |
+| `gap-ocm-version-gate.py` | `skipped_labels` set excludes `api.openshift.com/gate-wif` when `not is_gcp_supported(target_minor)` | WIF gate comparison (5.1+ only) |
+| `gap-versions-channels.py` | `skip_gcp_baseline` / `skip_gcp_target` per-version flags (`not is_gcp_supported(minor)`) passed to `analyze_marketplace_availability()` | GCP marketplace data for each 5.1+ version individually |
+| `gap-api-resources.py` | HCP vs HCP (hosted + management when present), Classic vs Classic, OSD GCP vs OSD GCP | Missing snapshot; OSD GCP on 5.1+ |
+| `gap-critical-alerts.py` | Same as Check #9 | Missing snapshot; OSD GCP on 5.1+ |
+| `gap-cluster-install.py` | Same as Check #9 | Missing snapshot; OSD GCP on 5.1+ |
+| `gap-e2e-validation.py` | Target-only HCP, Classic, and OSD GCP JUnit | Missing target JUnit; OSD GCP on 5.1+ |
 | `gap-upgrade-e2e.py` | HCP, Classic, and OSD GCP Y-1 → Y upgrade JUnit | Missing upgrade JUnit |
-| `gap-ga-validation.py` | `_skip_gcp` flag: GCP handled within combined `check_marketplace_availability()`; excludes `check_gcp_wif_compatibility` from `all_checks` | GCP marketplace (via `_skip_gcp` in combined check) + WIF template checks |
+| `gap-ga-validation.py` | `_skip_gcp` flag (`not is_gcp_supported(major_minor)`): GCP handled within combined `check_marketplace_availability()`; excludes `check_gcp_wif_compatibility` from `all_checks` | GCP marketplace (via `_skip_gcp` in combined check) + WIF template checks (5.1+ only) |
 
-**When adding a new gap script with GCP/WIF checks:** Add a 5.x guard using `is_version_5x()` and document it in this table.
+OSD GCP topology skips in Checks #9–#13 go through `osd_gcp_skip_reason()` in `scripts/lib/prow_artifacts.py`, which also uses `is_gcp_supported()`.
+
+**When adding a new gap script with GCP/WIF checks:** Add a guard using `is_gcp_supported()` and document it in this table.
 
 ## GA-Aware Channel Rules
 
@@ -218,25 +220,25 @@ Marketplace checks validate that target versions are available on cloud provider
 
 **Categories and scope:**
 
-| Category | Source | 4.x | 5.x |
-|----------|--------|-----|-----|
-| **ROSA HCP** | `rosa list versions --hosted-cp` | ✓ checked | ✓ checked |
-| **ROSA Classic** | OCM API `rosa_enabled` | ✓ checked | ✓ checked |
-| **OSD GCP** | OCM API `gcp_marketplace_enabled` | ✓ checked | ⊘ skipped (AWS/STS-only) |
+| Category | Source | 4.x | 5.0 | 5.1+ |
+|----------|--------|-----|-----|------|
+| **ROSA HCP** | `rosa list versions --hosted-cp` | ✓ checked | ✓ checked | ✓ checked |
+| **ROSA Classic** | OCM API `rosa_enabled` | ✓ checked | ✓ checked | ✓ checked |
+| **OSD GCP** | OCM API `gcp_marketplace_enabled` | ✓ checked | ✓ checked | ⊘ skipped (AWS/STS-only) |
 
 **Severity for GA targets (missing → result):**
 
-| Category | 4.x GA Missing | 5.x GA Missing |
-|----------|----------------|----------------|
-| **ROSA HCP** | **FAIL** | **FAIL** |
-| **ROSA Classic** | **FAIL** | **WARN** |
-| **OSD GCP** | **FAIL** | ⊘ skipped |
+| Category | 4.x GA Missing | 5.0 GA Missing | 5.1+ GA Missing |
+|----------|----------------|----------------|-----------------|
+| **ROSA HCP** | **FAIL** | **FAIL** | **FAIL** |
+| **ROSA Classic** | **FAIL** | **WARN** | **WARN** |
+| **OSD GCP** | **FAIL** | **FAIL** | ⊘ skipped |
 
 **Non-GA targets:** All marketplace checks are informational only (no FAIL).
 
-**Per-version skip:** OSD GCP is skipped per-version, not globally. For a 4.22 → 5.0 upgrade, baseline 4.22 gets OSD GCP checked; only target 5.0 is skipped. Use `skip_gcp_baseline` and `skip_gcp_target` (each derived from `is_version_5x()`) rather than a single flag.
+**Per-version skip:** OSD GCP is skipped per-version, not globally. For a 4.22 → 5.0 upgrade, both sides support GCP, so both get OSD GCP checked. For a 4.23 → 5.1 upgrade, baseline 4.23 gets OSD GCP checked; only target 5.1 is skipped. Use `skip_gcp_baseline` and `skip_gcp_target` (each `not is_gcp_supported(minor)`) rather than a single flag.
 
-**When adding marketplace checks to a new gap script:** Follow this severity matrix. Use per-version `is_version_5x()` checks to determine 4.x vs 5.x behavior for each version independently.
+**When adding marketplace checks to a new gap script:** Follow this severity matrix. Use per-version `is_gcp_supported()` checks to determine GCP behavior for each version independently.
 
 ## Script Placement Rules
 

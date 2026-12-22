@@ -932,8 +932,12 @@
                         {% endfor %}
                     {% else %}
                         {% set minor_version = aws_sts.target.split('.')[0] + '.' + aws_sts.target.split('.')[1] %}
+                        {% set ack_minor = aws_sts.validation_details.check_2_admin_ack.satisfied_by or minor_version %}
                         <li><strong>CHECK #2: Admin Acknowledgment - PASSED</strong></li>
-                        <li style="margin-left: 20px;">Location: <a href="https://github.com/openshift/managed-cluster-config/tree/master/deploy/osd-cluster-acks/sts/{{ minor_version }}" target="_blank" style="color: #007bff; text-decoration: underline;">deploy/osd-cluster-acks/sts/{{ minor_version }}/</a></li>
+                        <li style="margin-left: 20px;">Location: <a href="https://github.com/openshift/managed-cluster-config/tree/master/deploy/osd-cluster-acks/sts/{{ ack_minor }}" target="_blank" style="color: #007bff; text-decoration: underline;">deploy/osd-cluster-acks/sts/{{ ack_minor }}/</a></li>
+                        {% if aws_sts.validation_details.check_2_admin_ack.candidate_minors and aws_sts.validation_details.check_2_admin_ack.candidate_minors|length > 1 and aws_sts.validation_details.check_2_admin_ack.satisfied_by %}
+                        <li style="margin-left: 20px;">Satisfied by sts/{{ aws_sts.validation_details.check_2_admin_ack.satisfied_by }}/ (candidates: {{ aws_sts.validation_details.check_2_admin_ack.candidate_minors|join(', ') }})</li>
+                        {% endif %}
                         <li style="margin-left: 20px;">Validated config.yaml (baseline: {{ aws_sts.validation_details.check_2_admin_ack.expected_baseline }})</li>
                         <li style="margin-left: 20px;">Validated CloudCredential acknowledgment file</li>
                     {% endif %}
@@ -942,8 +946,12 @@
                     <li><strong>CHECK #1: Resources Validation - PASSED</strong></li>
                     <li style="margin-left: 20px;">Location: <a href="https://github.com/openshift/managed-cluster-config/tree/master/resources/sts/{{ minor_version }}" target="_blank" style="color: #007bff; text-decoration: underline;">resources/sts/{{ minor_version }}/</a></li>
                     <li style="margin-left: 20px;">Validated {{ aws_sts.validation_details.check_1_resources.file_count }} policy file(s)</li>
+                    {% set ack_minor = aws_sts.validation_details.check_2_admin_ack.satisfied_by or minor_version %}
                     <li><strong>CHECK #2: Admin Acknowledgment - PASSED</strong></li>
-                    <li style="margin-left: 20px;">Location: <a href="https://github.com/openshift/managed-cluster-config/tree/master/deploy/osd-cluster-acks/sts/{{ minor_version }}" target="_blank" style="color: #007bff; text-decoration: underline;">deploy/osd-cluster-acks/sts/{{ minor_version }}/</a></li>
+                    <li style="margin-left: 20px;">Location: <a href="https://github.com/openshift/managed-cluster-config/tree/master/deploy/osd-cluster-acks/sts/{{ ack_minor }}" target="_blank" style="color: #007bff; text-decoration: underline;">deploy/osd-cluster-acks/sts/{{ ack_minor }}/</a></li>
+                    {% if aws_sts.validation_details.check_2_admin_ack.candidate_minors and aws_sts.validation_details.check_2_admin_ack.candidate_minors|length > 1 and aws_sts.validation_details.check_2_admin_ack.satisfied_by %}
+                    <li style="margin-left: 20px;">Satisfied by sts/{{ aws_sts.validation_details.check_2_admin_ack.satisfied_by }}/ (candidates: {{ aws_sts.validation_details.check_2_admin_ack.candidate_minors|join(', ') }})</li>
+                    {% endif %}
                     <li style="margin-left: 20px;">Validated config.yaml (baseline: {{ aws_sts.validation_details.check_2_admin_ack.expected_baseline }})</li>
                     <li style="margin-left: 20px;">Validated CloudCredential acknowledgment file</li>
                 {% endif %}
@@ -1105,18 +1113,26 @@
                         {% endfor %}
                     {% else %}
                         {% set minor_version = gcp_wif.target.split('.')[0] + '.' + gcp_wif.target.split('.')[1] %}
+                        {% set ack_minor = gcp_wif.validation_details.check_2_admin_ack.satisfied_by or minor_version %}
                         <li><strong>CHECK #4: Admin Acknowledgment - PASSED</strong></li>
-                        <li style="margin-left: 20px;">Location: <a href="https://github.com/openshift/managed-cluster-config/tree/master/deploy/osd-cluster-acks/wif/{{ minor_version }}" target="_blank" style="color: #007bff; text-decoration: underline;">deploy/osd-cluster-acks/wif/{{ minor_version }}/</a></li>
+                        <li style="margin-left: 20px;">Location: <a href="https://github.com/openshift/managed-cluster-config/tree/master/deploy/osd-cluster-acks/wif/{{ ack_minor }}" target="_blank" style="color: #007bff; text-decoration: underline;">deploy/osd-cluster-acks/wif/{{ ack_minor }}/</a></li>
+                        {% if gcp_wif.validation_details.check_2_admin_ack.candidate_minors and gcp_wif.validation_details.check_2_admin_ack.candidate_minors|length > 1 and gcp_wif.validation_details.check_2_admin_ack.satisfied_by %}
+                        <li style="margin-left: 20px;">Satisfied by wif/{{ gcp_wif.validation_details.check_2_admin_ack.satisfied_by }}/ (candidates: {{ gcp_wif.validation_details.check_2_admin_ack.candidate_minors|join(', ') }})</li>
+                        {% endif %}
                         <li style="margin-left: 20px;">Validated config.yaml (baseline: {{ gcp_wif.validation_details.check_2_admin_ack.expected_baseline }})</li>
                         <li style="margin-left: 20px;">Validated CloudCredential acknowledgment file</li>
                     {% endif %}
                 {% else %}
                     {% set minor_version = gcp_wif.target.split('.')[0] + '.' + gcp_wif.target.split('.')[1] %}
+                    {% set ack_minor = gcp_wif.validation_details.check_2_admin_ack.satisfied_by or minor_version %}
                     <li><strong>CHECK #3: Resources Validation - PASSED</strong></li>
                     <li style="margin-left: 20px;">Location: <a href="https://github.com/openshift/managed-cluster-config/tree/master/resources/wif/{{ minor_version }}" target="_blank" style="color: #007bff; text-decoration: underline;">resources/wif/{{ minor_version }}/</a></li>
                     <li style="margin-left: 20px;">Validated {{ gcp_wif.validation_details.check_1_resources.file_count }} WIF template(s)</li>
                     <li><strong>CHECK #4: Admin Acknowledgment - PASSED</strong></li>
-                    <li style="margin-left: 20px;">Location: <a href="https://github.com/openshift/managed-cluster-config/tree/master/deploy/osd-cluster-acks/wif/{{ minor_version }}" target="_blank" style="color: #007bff; text-decoration: underline;">deploy/osd-cluster-acks/wif/{{ minor_version }}/</a></li>
+                    <li style="margin-left: 20px;">Location: <a href="https://github.com/openshift/managed-cluster-config/tree/master/deploy/osd-cluster-acks/wif/{{ ack_minor }}" target="_blank" style="color: #007bff; text-decoration: underline;">deploy/osd-cluster-acks/wif/{{ ack_minor }}/</a></li>
+                    {% if gcp_wif.validation_details.check_2_admin_ack.candidate_minors and gcp_wif.validation_details.check_2_admin_ack.candidate_minors|length > 1 and gcp_wif.validation_details.check_2_admin_ack.satisfied_by %}
+                    <li style="margin-left: 20px;">Satisfied by wif/{{ gcp_wif.validation_details.check_2_admin_ack.satisfied_by }}/ (candidates: {{ gcp_wif.validation_details.check_2_admin_ack.candidate_minors|join(', ') }})</li>
+                    {% endif %}
                     <li style="margin-left: 20px;">Validated config.yaml (baseline: {{ gcp_wif.validation_details.check_2_admin_ack.expected_baseline }})</li>
                     <li style="margin-left: 20px;">Validated CloudCredential acknowledgment file</li>
                 {% endif %}

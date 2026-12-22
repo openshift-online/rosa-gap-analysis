@@ -719,6 +719,42 @@ def get_special_target_mapping(baseline_version):
     return special_mappings.get(baseline_version)
 
 
+def get_ack_candidate_minors(baseline_minor, target_minor):
+    """
+    Admin-acknowledgment directories that satisfy the upgrade from baseline_minor.
+
+    A baseline that sits at a major-version boundary has more than one valid
+    upgrade target, so the admin acknowledgment (STS CHECK #2 or WIF CHECK #4) may
+    be published under any of their directories. For example a 4.22 cluster can
+    upgrade to 4.23 OR to 5.0, and an ack present in either
+    deploy/osd-cluster-acks/{sts,wif}/4.23/ or .../5.0/ keeps 4.22 clusters
+    upgradeable. The check is satisfied if a valid ack is present in ANY candidate
+    directory.
+
+    This returns the cloud-agnostic upgrade candidates, shared by STS (CHECK #2)
+    and WIF (CHECK #4). Both clouds publish the alternate-target directory — e.g.
+    both sts/5.0/ and wif/5.0/ exist and carry the 4.22 baseline selector — so
+    neither caller filters the 5.x candidate. (WIF is still skipped outright when
+    the target itself is 5.x; that is handled in gap-gcp-wif.py's main(), not here.)
+
+    For ordinary minor progressions (e.g. 4.21 → 4.22, where the baseline has no
+    special target mapping) the candidate list is just [target_minor], so
+    behaviour is unchanged.
+
+    Args:
+        baseline_minor: Baseline minor version (e.g., "4.22")
+        target_minor: Target minor version being analyzed (e.g., "4.23")
+
+    Returns:
+        list[str]: Ordered, de-duplicated candidate minors, target_minor first.
+    """
+    candidates = [target_minor]
+    special_target = get_special_target_mapping(baseline_minor)
+    if special_target and special_target not in candidates:
+        candidates.append(special_target)
+    return candidates
+
+
 def resolve_gap_versions(version=None, baseline=None, target=None):
     """
     Unified version resolution for all gap analysis scripts.

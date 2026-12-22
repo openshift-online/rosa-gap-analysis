@@ -302,7 +302,10 @@
                     {% endfor %}
                 {% else %}
                     <li><strong>CHECK #2: Admin Acknowledgment - PASSED</strong></li>
-                    <li style="margin-left: 20px;">Location: <a href="https://github.com/openshift/managed-cluster-config/tree/master/deploy/osd-cluster-acks/sts/{{ minor_version }}" target="_blank">deploy/osd-cluster-acks/sts/{{ minor_version }}/</a></li>
+                    <li style="margin-left: 20px;">Location: <a href="https://github.com/openshift/managed-cluster-config/tree/master/deploy/osd-cluster-acks/sts/{{ validation_details.check_2_admin_ack.satisfied_by or minor_version }}" target="_blank">deploy/osd-cluster-acks/sts/{{ validation_details.check_2_admin_ack.satisfied_by or minor_version }}/</a></li>
+                    {% if validation_details.check_2_admin_ack.candidate_minors and validation_details.check_2_admin_ack.candidate_minors|length > 1 and validation_details.check_2_admin_ack.satisfied_by %}
+                    <li style="margin-left: 20px;">Satisfied by sts/{{ validation_details.check_2_admin_ack.satisfied_by }}/ (candidates: {{ validation_details.check_2_admin_ack.candidate_minors|join(', ') }})</li>
+                    {% endif %}
                     {% if validation_details.check_2_admin_ack.expected_baseline %}
                     <li style="margin-left: 20px;">Validated config.yaml (baseline: {{ validation_details.check_2_admin_ack.expected_baseline }})</li>
                     {% endif %}
@@ -313,7 +316,10 @@
                 <li style="margin-left: 20px;">Location: <a href="https://github.com/openshift/managed-cluster-config/tree/master/resources/sts/{{ minor_version }}" target="_blank">resources/sts/{{ minor_version }}/</a></li>
                 <li style="margin-left: 20px;">Validated {{ validation_details.check_1_resources.file_count }} policy file(s)</li>
                 <li><strong>CHECK #2: Admin Acknowledgment - PASSED</strong></li>
-                <li style="margin-left: 20px;">Location: <a href="https://github.com/openshift/managed-cluster-config/tree/master/deploy/osd-cluster-acks/sts/{{ minor_version }}" target="_blank">deploy/osd-cluster-acks/sts/{{ minor_version }}/</a></li>
+                <li style="margin-left: 20px;">Location: <a href="https://github.com/openshift/managed-cluster-config/tree/master/deploy/osd-cluster-acks/sts/{{ validation_details.check_2_admin_ack.satisfied_by or minor_version }}" target="_blank">deploy/osd-cluster-acks/sts/{{ validation_details.check_2_admin_ack.satisfied_by or minor_version }}/</a></li>
+                {% if validation_details.check_2_admin_ack.candidate_minors and validation_details.check_2_admin_ack.candidate_minors|length > 1 and validation_details.check_2_admin_ack.satisfied_by %}
+                <li style="margin-left: 20px;">Satisfied by sts/{{ validation_details.check_2_admin_ack.satisfied_by }}/ (candidates: {{ validation_details.check_2_admin_ack.candidate_minors|join(', ') }})</li>
+                {% endif %}
                 {% if validation_details.check_2_admin_ack.expected_baseline %}
                 <li style="margin-left: 20px;">Validated config.yaml (baseline: {{ validation_details.check_2_admin_ack.expected_baseline }})</li>
                 {% endif %}

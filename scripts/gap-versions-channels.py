@@ -13,7 +13,7 @@ from pathlib import Path
 # Add lib directory to path
 sys.path.insert(0, str(Path(__file__).parent / 'lib'))
 
-from common import log_info, log_success, log_error, log_warning, is_version_5x
+from common import log_info, log_success, log_error, log_warning, is_gcp_supported
 from openshift_releases import resolve_gap_versions, extract_minor_version, fetch_sippy_ga_dates, is_ga_minor_version
 from reporters import generate_html_report, generate_json_report, generate_status_report
 from reporters import build_status_details, format_failure_message
@@ -703,15 +703,15 @@ Exit Codes:
     target_is_ga = is_ga_minor_version(target_minor, ga_dates)
     baseline_channels = GA_CHANNELS if baseline_is_ga else PRE_GA_CHANNELS
     target_channels = GA_CHANNELS if target_is_ga else PRE_GA_CHANNELS
-    skip_gcp_baseline = is_version_5x(baseline_minor)
-    skip_gcp_target = is_version_5x(target_minor)
+    skip_gcp_baseline = not is_gcp_supported(baseline_minor)
+    skip_gcp_target = not is_gcp_supported(target_minor)
 
     log_info(f"Baseline {baseline_minor} GA status: {'GA' if baseline_is_ga else 'pre-GA'} → channels: {baseline_channels}")
     log_info(f"Target {target_minor} GA status: {'GA' if target_is_ga else 'pre-GA'} → channels: {target_channels}")
     if skip_gcp_baseline:
-        log_info(f"Baseline {baseline_minor} is 5.x — OSD GCP skipped (AWS/STS-only)")
+        log_info(f"Baseline {baseline_minor} is 5.1+ — OSD GCP skipped (AWS/STS-only)")
     if skip_gcp_target:
-        log_info(f"Target {target_minor} is 5.x — OSD GCP skipped (AWS/STS-only)")
+        log_info(f"Target {target_minor} is 5.1+ — OSD GCP skipped (AWS/STS-only)")
 
     # Run analyses
     log_info("\nAnalyzing channel availability...")

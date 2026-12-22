@@ -557,3 +557,24 @@ def test_stream_lookup_diagnostic_names_public_api(capsys):
     err = capsys.readouterr().err
     assert openshift_releases.ACCEPTED_STREAMS_API in err
     assert "amd64.ocp.releases.ci.openshift.org" in err
+
+
+# ---- STS ack candidate minors ----------------------------------------------
+# A baseline at a major boundary (4.22) can upgrade to 4.23 OR 5.0, so CHECK #2
+# accepts the admin ack in either directory. Ordinary minors have one candidate.
+
+
+@pytest.mark.parametrize(
+    "baseline_minor,target_minor,expected",
+    [
+        ("4.22", "4.23", ["4.23", "5.0"]),  # boundary: target first, alt second
+        ("4.21", "4.22", ["4.22"]),         # ordinary minor: single candidate
+        ("4.22", "5.0", ["5.0"]),           # target already IS the alt → no dup
+        ("4.23", "5.1", ["5.1"]),           # 4.23's alt is 5.1, which is the target
+    ],
+)
+def test_sts_ack_candidate_minors(baseline_minor, target_minor, expected):
+    assert (
+        openshift_releases.get_ack_candidate_minors(baseline_minor, target_minor)
+        == expected
+    )

@@ -13,13 +13,13 @@ All scripts use a consistent global check numbering system:
 | **3** | GCP WIF Resources | Validates WIF template (vanilla.yaml) in [managed-cluster-config](https://github.com/openshift/managed-cluster-config) `resources/wif/{version}/` and matches OCP release changes (per-file comparison) | Exit code 1 on FAIL |
 | **4** | GCP WIF Admin Ack | Validates admin acknowledgment files in [managed-cluster-config](https://github.com/openshift/managed-cluster-config) `deploy/osd-cluster-acks/wif/{version}/` | Exit code 1 on FAIL |
 | **5** | OCP Admin Gates | Validates admin gates from cluster-version-operator are acknowledged in [managed-cluster-config](https://github.com/openshift/managed-cluster-config) `deploy/osd-cluster-acks/ocp/{version}/` (conditional: if gates exist, both files required; if no gates, both files must be absent) | Exit code 1 on FAIL |
-| **6** | Versions & Channels | Validates OCP version availability across OCM release channels (candidate/fast/stable/eus for GA, candidate-only for pre-GA) and marketplace availability (ROSA Classic via OCM API, ROSA HCP via ROSA CLI, OSD GCP via OCM API — 4.x only) | Exit code 1 on FAIL |
+| **6** | Versions & Channels | Validates OCP version availability across OCM release channels (candidate/fast/stable/eus for GA, candidate-only for pre-GA) and marketplace availability (ROSA Classic via OCM API, ROSA HCP via ROSA CLI, OSD GCP via OCM API — 4.x and 5.0, skipped for 5.1+) | Exit code 1 on FAIL |
 | **7** | OCM Version Gates | Validates OCM version gate existence, configurations, and metadata for target OCP versions compared to baseline version gates | Exit code 1 on FAIL |
 | **8** | Feature Gates | Analyzes feature gate changes from Sippy API (Info only, always executed last). **Z-stream behavior:** When comparing z-stream versions (e.g., 4.21.15 → 4.21.16), shows default feature gates instead of differences | Always PASS (exit code 0) |
-| **9** | API Resources and CRD Diff Validation | Compares live ROSA API resources and CRDs from HCP, Classic, and OSD GCP cluster snapshots. Each topology is compared to itself. OSD GCP is skipped for OpenShift 5.x (AWS/STS-only). Identifies new/removed APIs and CRDs, version promotions, and deprecations that may affect managed services. Missing snapshots are SKIP, not FAIL. | Always PASS (exit code 0) |
+| **9** | API Resources and CRD Diff Validation | Compares live ROSA API resources and CRDs from HCP, Classic, and OSD GCP cluster snapshots. Each topology is compared to itself. OSD GCP is skipped for OpenShift 5.1+ (AWS/STS-only; 5.0 supported). Identifies new/removed APIs and CRDs, version promotions, and deprecations that may affect managed services. Missing snapshots are SKIP, not FAIL. | Always PASS (exit code 0) |
 | **10** | Critical Alerts Diff Validation | Compares live PrometheusRule alerting rules from HCP, Classic, and OSD GCP cluster snapshots. Same topologies as Check #9. Identifies new critical alerts, modified queries/thresholds/severity, and recommends inherit vs silence vs review vs not-applicable. Missing snapshots are SKIP. | Always PASS (exit code 0) |
 | **11** | Cluster Install and Delete Validation | Compares live ClusterOperator and node health from HCP, Classic, and OSD GCP cluster snapshots taken in the rosa-e2e **post** phase (before deprovision). Same topologies as Check #9. Identifies new/removed operators, newly degraded/unavailable operators, and NotReady nodes. Delete-duration metrics are not in the snapshot yet. Missing snapshots are SKIP. | Always PASS (exit code 0) |
-| **12** | Target E2E Validation and alert monitoring | Consumes target-version `junit-rosa-e2e.xml` from the existing rosa-e2e test step. Does not compare baseline vs target. Fetches HCP, Classic, and OSD GCP JUnit. OSD GCP is skipped for OpenShift 5.x. Missing JUnit is SKIP. Ordinary failed e2e tests are reported as FAIL in the report and do not fail the job. Alert monitoring is a hard gate: a present-and-failing `VerifyNoCriticalAlerts` fails the check (exit 1); when the test is absent from a JUnit the subsection is SKIP and does not fail the check. | Exit 1 on alert-monitoring FAIL or execution error; ordinary e2e FAIL does not fail the job (exit 0) |
+| **12** | Target E2E Validation and alert monitoring | Consumes target-version `junit-rosa-e2e.xml` from the existing rosa-e2e test step. Does not compare baseline vs target. Fetches HCP, Classic, and OSD GCP JUnit. OSD GCP is skipped for OpenShift 5.1+ (5.0 supported). Missing JUnit is SKIP. Ordinary failed e2e tests are reported as FAIL in the report and do not fail the job. Alert monitoring is a hard gate: a present-and-failing `VerifyNoCriticalAlerts` fails the check (exit 1); when the test is absent from a JUnit the subsection is SKIP and does not fail the check. | Exit 1 on alert-monitoring FAIL or execution error; ordinary e2e FAIL does not fail the job (exit 0) |
 | **13** | Upgrade Validation from Y-1 to Y with E2E Tests | Consumes existing rosa-e2e Y-1 → Y upgrade periodics (HCP, Classic STS, and OSD GCP). Does not provision clusters. Missing upgrade JUnit is SKIP. Failed post-upgrade e2e tests FAIL. Post-upgrade degraded/unavailable ClusterOperators FAIL when a JSON or oc-get txt snapshot is present. Duration comes from `upgrade-metrics.json` or `finished.json` timestamps. Missing duration and pre-upgrade COs are subsection SKIP. | Exit code 1 on FAIL |
 | **14** | Release Notes Fleet Risk | Deterministic keyword scan of the target OCP release notes (docs.redhat.com) against a curated ROSA/OSD fleet-risk catalog (`scripts/release-notes-risk-rules.yaml`). A rule fires when its patterns match; findings are overlaid on the live fleet (versions/topologies, per-minor cluster counts). Fetch/catalog failure is SKIP. Keyword highlighter only; a payload diff (`oc adm release extract`) is a separate check. | Informational; findings never fail the job (exit 0), execution error exits 1 |
 
@@ -172,14 +172,20 @@ UNEXPECTED: Actions added in managed-cluster-config (not in OCP release):
 - `osd-sts-ack_CloudCredential.yaml` exists and is valid
 - CloudCredential has correct upgrade version annotation
 
-**Files checked:**
-- `deploy/osd-cluster-acks/sts/{version}/config.yaml`
-- `deploy/osd-cluster-acks/sts/{version}/osd-sts-ack_CloudCredential.yaml`
+**Files checked** (per candidate directory):
+- `deploy/osd-cluster-acks/sts/{candidate}/config.yaml`
+- `deploy/osd-cluster-acks/sts/{candidate}/osd-sts-ack_CloudCredential.yaml`
+
+**Candidate directories (multi-target baselines):**
+- Most upgrades have a single candidate — the target minor.
+- When the baseline sits at a major-version boundary it can upgrade to more than one target (e.g., **4.22 → 4.23 OR 5.0**). The admin ack only needs to exist in **one** candidate directory to keep those clusters upgradeable.
+- Candidates come from `get_ack_candidate_minors(baseline, target)` in `openshift_releases.py` — target minor first, then any special alternate target from `get_special_target_mapping(baseline)`. The check short-circuits on the first candidate that validates and reports it as `satisfied_by`.
 
 **Pass criteria:**
-- Both files exist and are valid YAML
-- Baseline version matches expected (target - 1)
-- Upgrade version matches target version
+- In **at least one** candidate directory: both files exist and are valid YAML, the baseline version matches expected (target - 1), and the upgrade version matches that candidate minor.
+
+**Fail criteria:**
+- No candidate directory has a valid ack. With multiple candidates, the reported errors are attributed per directory (`sts/{candidate}/: ...`); a single candidate keeps the flat error list.
 
 ### Check 3: GCP WIF Resources
 
@@ -207,14 +213,19 @@ UNEXPECTED: Actions added in managed-cluster-config (not in OCP release):
 - `osd-wif-ack_CloudCredential.yaml` exists and is valid
 - CloudCredential has correct upgrade version annotation
 
-**Files checked:**
-- `deploy/osd-cluster-acks/wif/{version}/config.yaml`
-- `deploy/osd-cluster-acks/wif/{version}/osd-wif-ack_CloudCredential.yaml`
+**Files checked** (per candidate directory):
+- `deploy/osd-cluster-acks/wif/{candidate}/config.yaml`
+- `deploy/osd-cluster-acks/wif/{candidate}/osd-wif-ack_CloudCredential.yaml`
+
+**Candidate directories (multi-target baselines):**
+- Same mechanism as Check #2: candidates come from `get_ack_candidate_minors(baseline, target)` (target minor first, then any special alternate target), the check short-circuits on the first candidate that validates, and reports it as `satisfied_by`.
+- The 5.x alternate **is** a valid WIF candidate: managed-cluster-config publishes `wif/5.0/` whose selector matches the 4.22 baseline (`version-major-minor: ["4.22"]`, `upgradeable-to: v5.0`), which keeps a 4.22 GCP/WIF cluster upgradeable to 5.0. So Check #4 checks the same candidates as Check #2 (e.g. 4.22 → 4.23 probes `wif/4.23/` then `wif/5.0/`, PASS if either validates). Ordinary minors have a single candidate. (Check #4 is still skipped entirely when the **target itself** is 5.1+ — AWS/STS-only; 5.0 supports GCP.)
 
 **Pass criteria:**
-- Both files exist and are valid YAML
-- Baseline version matches expected (target - 1)
-- Upgrade version matches target version
+- In **at least one** candidate directory: both files exist and are valid YAML, the baseline version matches expected (target - 1), and the upgrade version matches that candidate minor.
+
+**Fail criteria:**
+- No candidate directory has a valid ack. With multiple candidates, errors are attributed per directory (`wif/{candidate}/: ...`); a single candidate keeps the flat error list.
 
 ### Check 5: OCP Admin Gates
 
@@ -272,7 +283,7 @@ When no admin gates exist in cluster-version-operator, acknowledgment files use 
 
 **What it validates:**
 - OCP version availability across OCM release channels (candidate/fast/stable/eus for GA versions, candidate-only for pre-GA)
-- Marketplace availability: ROSA Classic (OCM API `rosa_enabled`), ROSA HCP (`rosa list versions --hosted-cp`), OSD GCP (OCM API `gcp_marketplace_enabled`, 4.x only — skipped for 5.x targets)
+- Marketplace availability: ROSA Classic (OCM API `rosa_enabled`), ROSA HCP (`rosa list versions --hosted-cp`), OSD GCP (OCM API `gcp_marketplace_enabled`, 4.x and 5.0 — skipped for 5.1+ targets)
 
 **Data sources:**
 - OCM CLI: `ocm list versions` (channel availability, ROSA Classic/OSD GCP marketplace)
@@ -286,7 +297,7 @@ When no admin gates exist in cluster-version-operator, acknowledgment files use 
 **Marketplace severity (GA targets):**
 - ROSA HCP missing → FAIL (all versions)
 - ROSA Classic missing → FAIL (4.x) / WARN (5.x)
-- OSD GCP missing → FAIL (4.x only, skipped for 5.x)
+- OSD GCP missing → FAIL (4.x and 5.0, skipped for 5.1+)
 - Non-GA targets: all marketplace checks are informational only
 
 **Pass criteria:**
@@ -335,7 +346,7 @@ jq '.channel_availability.target.channels | map_values(.query_evidence)' \
 - Checks if target minor version has corresponding version gate in OCM (via clusters-mgmt API `/api/clusters_mgmt/v1/version_gates`)
 - Verifies enabled/disabled configurations and gate metadata (labels, descriptions, documentation links)
 - Compares gate configurations between baseline (Y-1) and target (Y) to identify new or removed gates
-- WIF gate excluded from comparison for 5.x+ targets (AWS/STS-only)
+- WIF gate excluded from comparison for 5.1+ targets (AWS/STS-only; 5.0 supports WIF)
 
 **Data source:**
 - OCM API: `/api/clusters_mgmt/v1/version_gates` (via OCM CLI `ocm get`)
@@ -376,7 +387,7 @@ jq '.channel_availability.target.channels | map_values(.query_evidence)' \
 
 **Data source:**
 - Prow GCS snapshots from `rosa-gap-analysis-api-resources-and-crd` in the rosa-e2e **post** phase (`metadata.json`, `api-resources.json`, `crds.json`)
-- Jobs: HCP, Classic STS, and OSD GCP periodics. OSD GCP is skipped for OpenShift 5.x (AWS/STS-only). Not HCP FIPS.
+- Jobs: HCP, Classic STS, and OSD GCP periodics. OSD GCP is skipped for OpenShift 5.1+ (AWS/STS-only; 5.0 supported). Not HCP FIPS.
 - HCP jobs also publish `management/` copies of those files from the Red Hat management cluster (control plane). Hosted/guest files stay at the snapshot root (customer data plane)
 - Prow job channel: GA → `stable`; pre-GA → `candidate` if that job has a snapshot, else `nightly`
 
@@ -384,7 +395,7 @@ jq '.channel_availability.target.channels | map_values(.query_evidence)' \
 - Always PASS (informational only)
 - Missing snapshots are SKIP, not FAIL
 - Each topology is compared to itself (HCP, Classic, OSD GCP)
-- OSD GCP is skipped for OpenShift 5.x (AWS/STS-only)
+- OSD GCP is skipped for OpenShift 5.1+ (AWS/STS-only; 5.0 supported)
 
 ### Check 10: Critical Alerts Diff Validation
 
@@ -395,7 +406,7 @@ jq '.channel_availability.target.channels | map_values(.query_evidence)' \
 
 **Data source:**
 - Prow GCS snapshots from `rosa-gap-analysis-critical-alerts` in the rosa-e2e **post** phase (`metadata.json`, `alerts.json`)
-- Jobs: HCP, Classic STS, and OSD GCP periodics. OSD GCP is skipped for OpenShift 5.x (AWS/STS-only). Not HCP FIPS.
+- Jobs: HCP, Classic STS, and OSD GCP periodics. OSD GCP is skipped for OpenShift 5.1+ (AWS/STS-only; 5.0 supported). Not HCP FIPS.
 - HCP jobs also publish `management/` copies of those files from the Red Hat management cluster (control plane)
 - Prow job channel: GA → `stable`; pre-GA → `candidate` if that job has a snapshot, else `nightly`
 
@@ -403,7 +414,7 @@ jq '.channel_availability.target.channels | map_values(.query_evidence)' \
 - Always PASS (informational only)
 - Missing snapshots are SKIP, not FAIL
 - Each topology is compared to itself (HCP, Classic, OSD GCP)
-- OSD GCP is skipped for OpenShift 5.x (AWS/STS-only)
+- OSD GCP is skipped for OpenShift 5.1+ (AWS/STS-only; 5.0 supported)
 
 **Not-applicable alerts:**
 
@@ -432,7 +443,7 @@ TNF is a bare-metal/edge topology (pacemaker + fencing/STONITH, two control-plan
 
 **Data source:**
 - Prow GCS snapshots from `rosa-gap-analysis-cluster-install-delete-metrics` in the rosa-e2e **post** phase (`metadata.json`, `clusteroperators.json`, `nodes.json`)
-- Jobs: HCP, Classic STS, and OSD GCP periodics. OSD GCP is skipped for OpenShift 5.x (AWS/STS-only). Not HCP FIPS.
+- Jobs: HCP, Classic STS, and OSD GCP periodics. OSD GCP is skipped for OpenShift 5.1+ (AWS/STS-only; 5.0 supported). Not HCP FIPS.
 - HCP jobs also publish `management/` copies of those files from the Red Hat management cluster (control plane). Hosted ClusterOperator/node health remains the FAIL/PASS source for the CI step itself
 - Prow job channel: GA → `stable`; pre-GA → `candidate` if that job has a snapshot, else `nightly`
 - The CI step captures install health while the cluster is still up, before deprovision. Delete-duration metrics are not in the snapshot yet.
@@ -441,7 +452,7 @@ TNF is a bare-metal/edge topology (pacemaker + fencing/STONITH, two control-plan
 - Always PASS (informational only)
 - Missing snapshots are SKIP, not FAIL
 - Each topology is compared to itself (HCP, Classic, OSD GCP)
-- OSD GCP is skipped for OpenShift 5.x (AWS/STS-only)
+- OSD GCP is skipped for OpenShift 5.1+ (AWS/STS-only; 5.0 supported)
 
 ### Check 12: Target E2E Validation and alert monitoring
 
@@ -463,7 +474,7 @@ TNF is a bare-metal/edge topology (pacemaker + fencing/STONITH, two control-plan
 - Alert monitoring test **present but Ginkgo-skipped** (did not actually run) → subsection SKIP, not PASS
 - Alert monitoring test **present and passed** (actually ran) → subsection PASS
 - SKIP when JUnit is missing for a topology
-- OSD GCP is skipped for OpenShift 5.x (AWS/STS-only)
+- OSD GCP is skipped for OpenShift 5.1+ (AWS/STS-only; 5.0 supported)
 
 ### Check 13: Upgrade Validation from Y-1 to Y with E2E Tests
 
@@ -491,7 +502,7 @@ TNF is a bare-metal/edge topology (pacemaker + fencing/STONITH, two control-plan
 - FAIL when e2e tests fail, a post-upgrade snapshot shows degraded/unavailable ClusterOperators, or a pre-upgrade snapshot shows the cluster was unhealthy before upgrade
 - Missing duration and missing pre-upgrade COs are SKIP for those subsections and do not fail the check
 - OSD GCP missing JUnit is SKIP until the y-minus-1 upgrade periodic has published artifacts
-- OpenShift **5.x is AWS/STS-only**: use HCP/Classic for upgrades into 5.x. OSD GCP → 5.x is not a supported product path (expect SKIP / no matching job)
+- OpenShift **5.1+ is AWS/STS-only** (5.0 supports GCP): use HCP/Classic for upgrades into 5.1+. OSD GCP → 5.1+ is not a supported product path (expect SKIP / no matching job)
 - Only consume a build whose post-upgrade ClusterOperator VERSION (or `cluster_version`) minor matches the resolved target
 
 ### Check 14: Release Notes Fleet Risk

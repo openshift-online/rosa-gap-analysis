@@ -77,11 +77,40 @@ def is_pre_ga_version(version):
 
 
 def is_version_5x(minor_version):
-    """Check if minor version is 5.x or higher (AWS/STS-only, no GCP/WIF)."""
+    """Check if minor version is 5.x or higher (major version >= 5).
+
+    Note: GCP/WIF support is NOT the same as "is 5.x" — 5.0 supports GCP.
+    Use is_gcp_supported() for GCP/WIF skip decisions, not this helper.
+    """
     try:
         return int(minor_version.split('.')[0]) >= 5
     except (ValueError, IndexError):
         return False
+
+
+def is_gcp_supported(minor_version):
+    """Whether GCP/WIF is supported for this OpenShift minor version.
+
+    GCP/WIF is supported for all 4.x and for 5.0. OpenShift 5.1+ is AWS/STS-only
+    (no GCP/WIF, no OSD GCP). This is the predicate every GCP/WIF skip decision
+    should use — never is_version_5x(), which treats 5.0 as unsupported.
+
+    Args:
+        minor_version: Minor version string, e.g. "4.22", "5.0", "5.1".
+
+    Returns:
+        bool: True if GCP/WIF applies to this minor; False for 5.1+. Unparseable
+        input defaults to True (fail-safe: check rather than silently skip).
+    """
+    try:
+        parts = minor_version.split('.')
+        major = int(parts[0])
+        minor = int(parts[1])
+    except (ValueError, IndexError):
+        return True
+    if major < 5:
+        return True
+    return major == 5 and minor == 0
 
 
 def check_yaml_installed():

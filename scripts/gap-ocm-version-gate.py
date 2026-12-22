@@ -14,7 +14,7 @@ from pathlib import Path
 # Add lib directory to path
 sys.path.insert(0, str(Path(__file__).parent / 'lib'))
 
-from common import log_info, log_success, log_error, log_warning
+from common import log_info, log_success, log_error, log_warning, is_gcp_supported
 from openshift_releases import resolve_gap_versions, extract_minor_version
 from reporters import (
     build_status_details,
@@ -164,8 +164,8 @@ def analyze_version_gates(gates, baseline_minor, target_minor):
 
     # Version-specific gate exclusions from comparison
     skipped_labels = set()
-    if target_minor.startswith("5."):
-        # 5.x is STS-only; WIF gates don't apply
+    if not is_gcp_supported(target_minor):
+        # 5.1+ is AWS/STS-only; WIF gates don't apply (5.0 supports GCP/WIF)
         skipped_labels.add("api.openshift.com/gate-wif")
 
     baseline_labels = set(baseline_by_label.keys()) - skipped_labels

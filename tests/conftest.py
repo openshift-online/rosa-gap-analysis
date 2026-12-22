@@ -34,6 +34,16 @@ gap_e2e_validation = _load_script_module(
     "gap-e2e-validation.py",
 )
 
+gap_aws_sts = _load_script_module(
+    "gap_aws_sts",
+    "gap-aws-sts.py",
+)
+
+gap_gcp_wif = _load_script_module(
+    "gap_gcp_wif",
+    "gap-gcp-wif.py",
+)
+
 run_workflow = _load_script_module(
     "run_workflow",
     "run-workflow.py",

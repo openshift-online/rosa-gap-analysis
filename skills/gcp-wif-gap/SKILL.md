@@ -101,6 +101,7 @@ Note: Platform is always 'gcp' for this script.
 - **Service Accounts**: Changes to GCP service account configurations
 - **Workload Identity Pools**: Pool and provider configuration changes
 - **Bindings**: Service account to Kubernetes service account bindings
+- **CHECK #4 multi-target baselines**: Same mechanism as the STS ack (CHECK #2) — when the baseline can upgrade to more than one target (a major-version boundary, e.g. 4.22 → 4.23 OR 5.0), the admin ack only needs to exist in **one** candidate `deploy/osd-cluster-acks/wif/{candidate}/` directory, and the check reports which one via `satisfied_by`. The 5.x alternate **is** a valid WIF candidate: managed-cluster-config publishes `wif/5.0/` whose selector matches the 4.22 baseline (`version-major-minor: ["4.22"]`, `upgradeable-to: v5.0`), which keeps a 4.22 GCP/WIF cluster upgradeable to 5.0. So CHECK #4 checks the same candidates as STS (target dir first, then the alternate), PASS if any validates. CHECK #4 is still skipped entirely when the **target itself** is 5.1+ (AWS/STS-only; 5.0 supports GCP).
 
 ## Output
 

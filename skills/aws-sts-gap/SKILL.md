@@ -170,6 +170,7 @@ Exit code: `0` (validation PASSED, no differences)
 - **Customer impact**: Note if changes require customer action (IAM role updates)
 - **Backward compatibility**: Identify if old permissions are still supported
 - **Service account changes**: Track changes to OIDC providers or service accounts
+- **CHECK #2 multi-target baselines**: When the baseline can upgrade to more than one target (a major-version boundary, e.g., 4.22 → 4.23 OR 5.0), the admin ack only needs to exist in **one** candidate `deploy/osd-cluster-acks/sts/{candidate}/` directory. CHECK #2 PASSes if any candidate validates (target minor checked first, then the alternate) and reports which directory satisfied it (`satisfied_by`). Ordinary minors have a single candidate — behavior is unchanged.
 
 ## Going Beyond the Script
 

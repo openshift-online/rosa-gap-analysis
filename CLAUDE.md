@@ -51,7 +51,7 @@ Claude follows an impact-based approach in this repository:
 - Sippy API → feature gate data and version resolution
 - `managed-cluster-config` GitHub repo → validates policy files and acknowledgments
 - OCM CLI (`ocm`) → channel data, ROSA Classic marketplace availability, version gate information (optional, graceful fallback)
-- Prow GCS → live API Resources and CRD, PrometheusRule alerts, ClusterOperator/node snapshots, `junit-rosa-e2e.xml` from HCP, Classic, and OSD GCP clusters, and Y-1 → Y upgrade job artifacts (HCP, Classic, and OSD GCP). Snapshot jobs: GA minors use `staging-stable`; pre-GA minors use `staging-candidate` if that job has a snapshot, otherwise `staging-nightly`. OSD GCP fresh-install snapshots/JUnit (Checks #9–#12) are skipped for OpenShift 5.x (AWS/STS-only). Check #13 looks for OSD GCP y-minus-1 upgrade artifacts; missing JUnit is SKIP.
+- Prow GCS → live API Resources and CRD, PrometheusRule alerts, ClusterOperator/node snapshots, `junit-rosa-e2e.xml` from HCP, Classic, and OSD GCP clusters, and Y-1 → Y upgrade job artifacts (HCP, Classic, and OSD GCP). Snapshot jobs: GA minors use `staging-stable`; pre-GA minors use `staging-candidate` if that job has a snapshot, otherwise `staging-nightly`. OSD GCP fresh-install snapshots/JUnit (Checks #9–#12) are skipped for OpenShift 5.1+ (AWS/STS-only; 5.0 supports GCP). Check #13 looks for OSD GCP y-minus-1 upgrade artifacts; missing JUnit is SKIP.
 - ROSA CLI (`rosa`) → ROSA HCP and OSD GCP marketplace availability (optional, graceful fallback)
 - docs.redhat.com → OCP release notes text for Release Notes Fleet Risk (Check #14; deterministic keyword scan, informational)
 
@@ -61,9 +61,9 @@ Claude follows an impact-based approach in this repository:
 - **Reports**: All scripts generate HTML/JSON simultaneously using Jinja2 templates
 - **Validation**: 14 globally numbered checks; checks 1-7 and CHECK #13 (Upgrade Validation from Y-1 to Y with E2E Tests) are standard (can FAIL); CHECK #8 (Feature Gates), CHECK #9 (API Resources and CRD Diff Validation), CHECK #10 (Critical Alerts Diff Validation), CHECK #11 (Cluster Install and Delete Validation), and CHECK #14 (Release Notes Fleet Risk) are informational only. CHECK #12 (Target E2E Validation) is hybrid (e2e quality informational, alert-monitoring gate can FAIL). Feature Gates always executes last.
 - **GA Readiness Validation**: Standalone script (`scripts/prod/gap-ga-validation.py`) for SREs to run manually; not part of CI pipeline
-- **5.x is AWS/STS-only**: All GCP/WIF checks are skipped for 5.x+ versions. Use `is_version_5x()` from `common.py`. OSD GCP skip is **per-version** (a 4.x baseline still gets GCP marketplace/WIF checked even when target is 5.x). Applies to `gap-gcp-wif.py`, `gap-ocm-version-gate.py`, `gap-versions-channels.py`, and `gap-ga-validation.py`. Checks #9–#12 compare `--topology hcp`, `--topology classic`, and `--topology osd-gcp`, each to itself. OSD GCP snapshots/JUnit are skipped when either compared minor is 5.x. Check #13 (Upgrade Validation from Y-1 to Y with E2E Tests) covers HCP, Classic, and OSD GCP (`osd-gcp-upgrade-staging-y-minus-1`). Missing snapshots/JUnit → SKIP. For **5.x targets**, use HCP/Classic upgrade paths (OSD GCP → 5.x is not a product path; missing/no matching job → SKIP). 5.0 is treated as another OpenShift version.
+- **5.1+ is AWS/STS-only; 5.0 supports GCP**: All GCP/WIF checks are skipped for **5.1+** versions only. **5.0 supports GCP/WIF** (WIF templates/acks, OSD GCP marketplace, WIF version gate, OSD GCP snapshots/e2e all apply). Use `is_gcp_supported()` from `common.py` for every GCP/WIF skip decision (True for 4.x and 5.0, False for 5.1+); `is_version_5x()` is a literal "major ≥ 5" check and must NOT be used to gate GCP. OSD GCP skip is **per-version** (a 4.x baseline still gets GCP marketplace/WIF checked even when target is 5.1+). Applies to `gap-gcp-wif.py`, `gap-ocm-version-gate.py`, `gap-versions-channels.py`, and `gap-ga-validation.py`. Checks #9–#12 compare `--topology hcp`, `--topology classic`, and `--topology osd-gcp`, each to itself. OSD GCP snapshots/JUnit are skipped when either compared minor is 5.1+. Check #13 (Upgrade Validation from Y-1 to Y with E2E Tests) covers HCP, Classic, and OSD GCP (`osd-gcp-upgrade-staging-y-minus-1`). Missing snapshots/JUnit → SKIP. For **5.1+ targets**, use HCP/Classic upgrade paths (OSD GCP → 5.1+ is not a product path; missing/no matching job → SKIP). 5.0 is treated as another OpenShift version (with GCP support).
 - **GA-aware channel checking**: `gap-versions-channels.py` checks all channels (candidate, fast, stable, eus) for GA versions but only candidate for pre-GA. This applies to both channel availability AND marketplace checks. Channel availability FAILs for GA or next-after-GA targets, WARNs for further-out dev versions
-- **Marketplace validation**: Three categories — **ROSA Classic** (OCM API `rosa_enabled`), **ROSA HCP** (`rosa list versions --hosted-cp`), **OSD GCP** (OCM API `gcp_marketplace_enabled`, 4.x only, skipped per-version for 5.x). GA severity: ROSA HCP → FAIL (all), ROSA Classic → FAIL (4.x) / WARN (5.x), OSD GCP → FAIL (4.x only). Non-GA is informational only
+- **Marketplace validation**: Three categories — **ROSA Classic** (OCM API `rosa_enabled`), **ROSA HCP** (`rosa list versions --hosted-cp`), **OSD GCP** (OCM API `gcp_marketplace_enabled`, 4.x and 5.0, skipped per-version for 5.1+). GA severity: ROSA HCP → FAIL (all), ROSA Classic → FAIL (4.x) / WARN (5.x), OSD GCP → FAIL (4.x and 5.0). Non-GA is informational only
 
 ## Essential Commands
 
@@ -79,7 +79,7 @@ make lint
 ./scripts/gap-all.sh --version 4.21  # GA: z-stream comparison
 ./scripts/gap-all.sh --version 4.22  # Pre-GA: cross-minor
 ./scripts/gap-all.sh --version 5.0   # 5.x: 4.22 → 5.0 (special mapping)
-./scripts/gap-all.sh --version 5.1   # 5.x: 4.23 → 5.1 (special mapping)
+./scripts/gap-all.sh --version 5.1   # 5.x: 5.0 → 5.1 (normal progression)
 OPENSHIFT_VERSION=4.22 ./scripts/gap-all.sh
 
 # Explicit versions (both required)
@@ -133,17 +133,17 @@ export GH_TOKEN="..." && ./ci/prow-autofix.sh
 | Check # | Script | Validates | Exit on FAIL |
 |---------|--------|-----------|--------------|
 | **1** | gap-aws-sts.py | AWS STS policy files in `resources/sts/{version}/` match OCP release (per-file comparison) | Yes |
-| **2** | gap-aws-sts.py | AWS acknowledgment files in `deploy/osd-cluster-acks/sts/{version}/` | Yes |
-| **3** | gap-gcp-wif.py | GCP WIF templates in `resources/wif/{version}/` match OCP release (per-file comparison). **Skipped for 5.x+ targets (AWS/STS-only).** | Yes |
-| **4** | gap-gcp-wif.py | GCP acknowledgment files in `deploy/osd-cluster-acks/wif/{version}/`. **Skipped for 5.x+ targets.** | Yes |
+| **2** | gap-aws-sts.py | AWS acknowledgment files in `deploy/osd-cluster-acks/sts/{version}/`. **Multi-target baselines**: when the baseline can upgrade to more than one target (a major-version boundary, e.g., 4.22 → 4.23 OR 5.0 per `get_special_target_mapping`), the ack may live in ANY candidate directory. PASS if a valid ack exists in any of `get_ack_candidate_minors(baseline, target)` (target dir first, then the alternate); FAIL only if none validate. Ordinary minors have a single candidate (unchanged). | Yes |
+| **3** | gap-gcp-wif.py | GCP WIF templates in `resources/wif/{version}/` match OCP release (per-file comparison). **Skipped for 5.1+ targets (AWS/STS-only; 5.0 supports GCP).** | Yes |
+| **4** | gap-gcp-wif.py | GCP acknowledgment files in `deploy/osd-cluster-acks/wif/{version}/`. **Multi-target baselines**: same as CHECK #2 — PASS if a valid ack exists in any of `get_ack_candidate_minors(baseline, target)` (target dir first, then the alternate). The 5.x alternate **is** a valid candidate: MCC publishes `wif/5.0/` whose selector matches the 4.22 baseline (`version-major-minor: ["4.22"]`, `upgradeable-to: v5.0`), keeping a 4.22 GCP/WIF cluster upgradeable to 5.0 — so WIF checks the same candidates as STS. Ordinary minors have a single candidate. **Skipped entirely when the target itself is 5.1+ (AWS/STS-only; 5.0 supports GCP).** | Yes |
 | **5** | gap-ocp-gate-ack.py | OCP admin gate acknowledgments in `deploy/osd-cluster-acks/ocp/{version}/` (conditional: if gates exist, both config.yaml + acknowledgment file required; if no gates, both files must be absent OR both files present with warning). **Acknowledgment file**: admin-ack.yaml OR admin-gates.yaml (either acceptable). **Check order**: acknowledgment file first, then config.yaml. If only one file present when no gates exist, validation fails. **Z-stream behavior**: For z-stream upgrades (e.g., 4.19.30 → 4.19.31), validates gates from 4.19 against acknowledgments in 4.20 (next minor) to detect if a z-stream adds a new gate. | Yes |
-| **6** | gap-versions-channels.py | Version availability across OCM channels (candidate/fast/stable/eus for GA, candidate-only for pre-GA), marketplace: ROSA Classic (OCM API, FAIL 4.x / WARN 5.x), ROSA HCP (`rosa` CLI, FAIL), OSD GCP (OCM API, FAIL, **4.x only, skipped for 5.x+**). Channel FAIL: GA or next-after-GA target not in any channel. | Yes |
-| **7** | gap-ocm-version-gate.py | OCM version gate existence, configurations, and metadata for target OCP versions (compared against baseline version gates). **WIF gate excluded from comparison for 5.x+ targets.** Fallback gracefully if OCM offline token / CLI is absent. | Yes |
+| **6** | gap-versions-channels.py | Version availability across OCM channels (candidate/fast/stable/eus for GA, candidate-only for pre-GA), marketplace: ROSA Classic (OCM API, FAIL 4.x / WARN 5.x), ROSA HCP (`rosa` CLI, FAIL), OSD GCP (OCM API, FAIL, **4.x and 5.0, skipped per-version for 5.1+**). Channel FAIL: GA or next-after-GA target not in any channel. | Yes |
+| **7** | gap-ocm-version-gate.py | OCM version gate existence, configurations, and metadata for target OCP versions (compared against baseline version gates). **WIF gate excluded from comparison for 5.1+ targets (5.0 supports WIF).** Fallback gracefully if OCM offline token / CLI is absent. | Yes |
 | **8** | gap-feature-gates.py | Feature gate changes (Info only, always executed last). **Z-stream behavior**: When comparing z-stream versions (e.g., 4.21.15 → 4.21.16), shows default feature gates instead of differences. | No |
-| **9** | gap-api-resources.py | Live ROSA API Resources and CRD from Prow GCS snapshots (Info only). HCP, Classic, and OSD GCP, each compared to itself. OSD GCP skipped for 5.x. Missing snapshots → SKIP. | No |
+| **9** | gap-api-resources.py | Live ROSA API Resources and CRD from Prow GCS snapshots (Info only). HCP, Classic, and OSD GCP, each compared to itself. OSD GCP skipped for 5.1+ (5.0 supported). Missing snapshots → SKIP. | No |
 | **10** | gap-critical-alerts.py | Live ROSA PrometheusRule alerts from Prow GCS snapshots (Info only). Inherit/silence/review/not-applicable heuristics. Same topologies as Check #9. Missing snapshots → SKIP. | No |
 | **11** | gap-cluster-install.py | Live ROSA ClusterOperator/node install health from Prow GCS snapshots (Info only). Same topologies as Check #9. Missing snapshots → SKIP. Delete-duration metrics are not in the snapshot yet. | No |
-| **12** | gap-e2e-validation.py | Target-version rosa-e2e JUnit and alert monitoring (hybrid). HCP, Classic, and OSD GCP JUnit. OSD GCP skipped for 5.x. Missing JUnit → SKIP. Ordinary failed tests are reported as FAIL in the report and do not fail the job. Alert monitoring is a hard gate: present-and-failing `VerifyNoCriticalAlerts` → FAIL (exit 1); absent → SKIP. | Yes (alert-monitoring FAIL only) |
+| **12** | gap-e2e-validation.py | Target-version rosa-e2e JUnit and alert monitoring (hybrid). HCP, Classic, and OSD GCP JUnit. OSD GCP skipped for 5.1+ (5.0 supported). Missing JUnit → SKIP. Ordinary failed tests are reported as FAIL in the report and do not fail the job. Alert monitoring is a hard gate: present-and-failing `VerifyNoCriticalAlerts` → FAIL (exit 1); absent → SKIP. | Yes (alert-monitoring FAIL only) |
 | **13** | gap-upgrade-e2e.py | Upgrade Validation from Y-1 to Y with E2E Tests (standard). Consumes rosa-e2e HCP, Classic, and OSD GCP Y-1 upgrade periodics. Missing JUnit → SKIP. Failed post-upgrade e2e or unhealthy ClusterOperators → FAIL. Duration from metrics or `finished.json`. Pre-upgrade COs SKIP until published. | Yes |
 | **14** | gap-release-notes-fleet-risk.py | Release Notes Fleet Risk (Info only). Deterministic keyword scan of the target OCP release notes (docs.redhat.com) against a curated fleet-risk catalog (`scripts/release-notes-risk-rules.yaml`); `applies_to` intersected with the live fleet (per-minor cluster counts). Fetch/catalog failure → SKIP. Keyword highlighter; payload diff is a separate check. | No |
 
@@ -172,10 +172,9 @@ export GH_TOKEN="..." && ./ci/prow-autofix.sh
   - **GA or older** (version ≤ GA): z-stream comparison (e.g., `--version 4.21` → BASE=4.21.14, TARGET=4.21.15, both stable)
   - **Pre-GA in 4-dev-preview** (e.g., 4.22): cross-minor comparison (e.g., `--version 4.22` → BASE=4.21.15 stable, TARGET=4.22.0-rc.3 candidate if available, else CI/nightly)
   - **Other 4.x releases** (e.g., 4.23): cross-minor comparison (e.g., `--version 4.23` → BASE=4.22.0-rc.3 candidate, TARGET=4.23.0-rc.0 candidate if available, else CI/nightly)
-  - **OpenShift 5.x special mappings** (major version transition from 4.x):
-    - `--version 5.0` → BASE=4.22.x (latest stable), TARGET=5.0.0-rc.x (reflects 4.22 → 5.0 upgrade path)
-    - `--version 5.1` → BASE=4.23.x (latest candidate), TARGET=5.1.0-rc.x (reflects 4.23 → 5.1 upgrade path)
-    - `--version 5.2+` → BASE=5.(x-1) (normal progression, e.g., 5.1.x → 5.2.0-rc.x)
+  - **OpenShift 5.x mappings** (major version transition from 4.x): only 5.0 is special
+    - `--version 5.0` → BASE=4.22.x (latest stable), TARGET=5.0.0-rc.x (special mapping: first major bump, 4.22 → 5.0; not the adjacent 4.23)
+    - `--version 5.1+` → BASE=5.(x-1) (normal progression, e.g., `--version 5.1` → BASE=5.0.x, `--version 5.2` → BASE=5.1.x). 4.23 → 5.1 is a valid upgrade/ack path (ack candidate directories) but **not** the `--version 5.1` baseline, which is 5.0
   - Uses sorted Sippy releases to find previous version; baseline prefers stable, target prefers candidate
 - **Explicit versions**: `--baseline` AND `--target` (both required); minor versions (e.g., `--baseline 4.21 --target 4.22`) are resolved the same way as auto-detect (4.21 → 4.21.11, 4.22 → 4.22.0-rc.0); full versions (e.g., `4.21.7`, `4.22.0-rc.0`) are used as-is
 - **Precedence**: `--version` > `OPENSHIFT_VERSION` > `--baseline` AND `--target` (both required) > `BASE_VERSION` AND `TARGET_VERSION` (both required) > auto-detect
@@ -302,7 +301,7 @@ from reporters import generate_html_report, generate_json_report
 - Test by running corresponding script
 
 **Shared libraries (scripts without `main()` live in `scripts/lib/`, not `scripts/`):**
-- `common.py` - Logging, color codes, command checks, project root detection, `is_pre_ga_version()`, `is_version_5x()`
+- `common.py` - Logging, color codes, command checks, project root detection, `is_pre_ga_version()`, `is_version_5x()` (literal major ≥ 5), `is_gcp_supported()` (GCP/WIF skip decisions — True for 4.x and 5.0, False for 5.1+)
 - `openshift_releases.py` - Version resolution, Sippy queries, minor version extraction, `is_ga_minor_version()`
 - `reporters.py` - Multi-format report generation
 - `ack_validation.py` - managed-cluster-config validation logic

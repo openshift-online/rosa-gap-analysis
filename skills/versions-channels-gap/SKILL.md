@@ -27,7 +27,7 @@ Analyze OCP version availability across release channels and validate marketplac
 ## What This Analyzes
 
 1. **Channel Availability** - Which OCM channels (candidate/fast/stable/eus for GA, candidate-only for pre-GA) contain the baseline and target versions
-2. **Marketplace Availability** - ROSA Classic (OCM API), ROSA HCP (ROSA CLI), OSD GCP (OCM API, 4.x only — skipped for 5.x)
+2. **Marketplace Availability** - ROSA Classic (OCM API), ROSA HCP (ROSA CLI), OSD GCP (OCM API, 4.x and 5.0 — skipped for 5.1+)
 3. **Channel Query Provenance** (diagnostics only, does not affect the result) - For every channel query: which CLI answered (`ocm` or the `rosa` fallback), whether the query succeeded but returned no version rows upstream (`ok_empty_upstream`; for the ROSA fallback this also covers output whose rows no longer parse) versus returned versions that the local minor-version filter dropped (`ok_all_filtered`), and sanitized error kinds
 
 ## Workflow
@@ -56,7 +56,7 @@ The script queries OCM for each channel for both baseline and target minor versi
 - Baseline not in stable channel (unusual for GA versions)
 - Target only in candidate channel (normal for pre-GA)
 - Target missing from ROSA HCP or ROSA Classic marketplace (FAIL for GA)
-- OSD GCP skipped for 5.x targets (AWS/STS-only)
+- OSD GCP skipped for 5.1+ targets (AWS/STS-only; 5.0 supports GCP)
 
 ### Step 3: Review Reports
 
@@ -124,5 +124,5 @@ python3 ./scripts/gap-versions-channels.py --version 4.22 --verbose
 **Response**:
 ```bash
 python3 ./scripts/gap-versions-channels.py --version 5.0
-# Check marketplace section — OSD GCP will be skipped (5.x is AWS/STS-only)
+# Check marketplace section — OSD GCP is checked for 5.0 (5.1+ is AWS/STS-only)
 ```

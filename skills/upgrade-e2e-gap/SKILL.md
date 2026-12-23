@@ -19,7 +19,7 @@ fresh-install JUnit.
 ## When to Use
 
 - Confirming HCP and Classic STS upgrades from latest-stable Y-1 to Y candidate/RC
-- Confirming OSD GCP upgrades on **4.x** paths (OSD GCP is not a 5.x product path)
+- Confirming OSD GCP upgrades on **4.x and 5.0** paths (OSD GCP is not a 5.1+ product path)
 - Reviewing post-upgrade e2e (workloads, storage, network, managed operators)
 - Running as part of `gap-all.sh` after Check #12 and before Feature Gates
 
@@ -29,7 +29,7 @@ fresh-install JUnit.
 python3 ./scripts/gap-upgrade-e2e.py --version 4.22
 python3 ./scripts/gap-upgrade-e2e.py --baseline 4.21 --target 4.22
 python3 ./scripts/gap-upgrade-e2e.py --baseline 4.21 --target 4.22 --topology osd-gcp
-# 5.x is AWS/STS-only: use HCP or Classic for upgrades into 5.0 (not OSD GCP)
+# 5.1+ is AWS/STS-only (use HCP or Classic, not OSD GCP); 5.0 supports GCP
 python3 ./scripts/gap-upgrade-e2e.py --baseline 4.22 --target 5.0 --topology classic
 python3 ./scripts/gap-upgrade-e2e.py --junit /tmp/junit-rosa-e2e.xml --topology hcp --baseline 4.21 --target 4.22
 ./scripts/gap-all.sh --version 4.22 --steps upgrade-e2e
@@ -51,9 +51,10 @@ Pre-upgrade CO snapshots (and CO deltas) are used when the upgrade step
 published them; otherwise that subsection is SKIP.
 
 Missing upgrade JUnit (including OSD GCP until that periodic publishes) is
-SKIP. OpenShift **5.x is AWS/STS-only**, so OSD GCP → 5.x is not a supported
-product path; use HCP/Classic for 5.0 upgrade examples. HCP/Classic → 5.0 is
-covered when those upgrade periodics publish matching artifacts.
+SKIP. OpenShift **5.1+ is AWS/STS-only** (5.0 supports GCP), so OSD GCP → 5.1+
+is not a supported product path; use HCP/Classic for 5.1+ upgrade examples.
+HCP/Classic → 5.0 is covered when those upgrade periodics publish matching
+artifacts.
 
 ## Pass / Fail / Skip
 

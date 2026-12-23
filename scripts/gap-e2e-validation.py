@@ -51,8 +51,8 @@ NOTE = (
     "gate: a present-and-failing VerifyNoCriticalAlerts fails this check (exit 1), "
     "distinct from other e2e failures; when that test is absent from a JUnit the "
     "subsection is SKIP and does not fail the check. OSD GCP is skipped for "
-    "OpenShift 5.x (AWS/STS-only). Check #10 alerts.json is definitions only and "
-    "is not used here."
+    "OpenShift 5.1+ (AWS/STS-only; 5.0 supports GCP). Check #10 alerts.json is "
+    "definitions only and is not used here."
 )
 
 

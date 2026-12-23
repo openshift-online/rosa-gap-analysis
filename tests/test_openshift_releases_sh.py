@@ -266,18 +266,17 @@ def test_resolve_version_4x_pre_ga_cross_minor_unchanged():
     assert out == "4.22.21 4.23.0-ec.2"
 
 
-def test_resolve_version_5_1_baseline_line_has_no_stable_release():
-    """4.23 → 5.1 spans majors, and 4.23 has not shipped a stable release yet.
+def test_resolve_version_5_1_baseline_is_5_0():
+    """--version 5.1 resolves the baseline to 5.0 (normal 5.x progression).
 
-    The baseline must be looked up in 4-stable (not the GA major's 5-stable) and,
-    finding nothing there, fail loudly with diagnostics rather than silently
-    handing back a 5.0.x baseline. This matches openshift_releases.py.
+    5.1 has no special *baseline* mapping, so the resolver takes the sorted-list
+    previous minor (5.0) and uses its latest stable (5.0.1). 4.23 → 5.1 remains a
+    valid upgrade/ack path but is not the --version 5.1 baseline. This matches
+    openshift_releases.py.
     """
-    rc, _, err = run_resolver("resolve_openshift_version 5.1", ga_version="5.0")
-    assert rc == 1
-    assert "for 4.23.x from 4-stable accepted stream" in err
-    assert "4-stable holds 7 accepted version(s)" in err
-    assert "5-stable" not in err
+    rc, out, err = run_resolver("resolve_openshift_version 5.1", ga_version="5.0")
+    assert rc == 0, err
+    assert out == "5.0.1 5.1.0-ec.1"
 
 
 def test_resolve_version_skips_freshly_ga_4x_line():

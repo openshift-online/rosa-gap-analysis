@@ -44,7 +44,7 @@ Prow GCS artifact from HCP, Classic, and OSD GCP core jobs:
 - File: `junit-rosa-e2e.xml` (under the step's nested `artifacts/` folder)
 
 Jobs covered: daily HCP, Classic STS, and OSD GCP periodics.
-OSD GCP is skipped for OpenShift 5.x (AWS/STS-only). Not HCP FIPS.
+OSD GCP is skipped for OpenShift 5.1+ (AWS/STS-only; 5.0 supports GCP). Not HCP FIPS.
 Fetches that topology's target JUnit.
 
 Prow channel: GA minors use the `staging-stable` job; pre-GA minors use

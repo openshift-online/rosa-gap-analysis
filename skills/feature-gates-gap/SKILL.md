@@ -48,7 +48,7 @@ OPENSHIFT_VERSION=4.22 python3 ./scripts/gap-feature-gates.py
 
 # 5.x versions (special baseline mapping)
 python3 ./scripts/gap-feature-gates.py --version 5.0   # 4.22 → 5.0
-OPENSHIFT_VERSION=5.1 python3 ./scripts/gap-feature-gates.py  # 4.23 → 5.1
+OPENSHIFT_VERSION=5.1 python3 ./scripts/gap-feature-gates.py  # 5.0 → 5.1
 
 # With verbose output
 python3 ./scripts/gap-feature-gates.py --version 4.22 --verbose

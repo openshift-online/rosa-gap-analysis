@@ -1480,7 +1480,7 @@
             </table>
             {% else %}
             <h4>OSD GCP Marketplace Enablement</h4>
-            <p><em>Skipped — 5.x is AWS/STS-only, OSD GCP not applicable</em></p>
+            <p><em>Skipped — 5.1+ is AWS/STS-only, OSD GCP not applicable (5.0 supports GCP)</em></p>
             {% endif %}
 
             <details>
@@ -1627,7 +1627,7 @@
 
             {% if api_resources %}
             <h2 id="api-resources">CHECK #9: API Resources and CRD Diff Validation (Info)</h2>
-            <p>Live API Resources and CRD snapshots from Prow GCS (HCP, Classic, and OSD GCP; OSD GCP skipped for OpenShift 5.x). Informational only.</p>
+            <p>Live API Resources and CRD snapshots from Prow GCS (HCP, Classic, and OSD GCP; OSD GCP skipped for OpenShift 5.1+, 5.0 supports GCP). Informational only.</p>
             {% if api_resources.note %}<p><em>{{ api_resources.note }}</em></p>{% endif %}
             {% if api_resources.validation_result == 'SKIP' %}
             <div style="background-color: #d1ecf1; border-left: 4px solid #0c5460; padding: 15px; margin: 20px 0; border-radius: 5px;">
@@ -1775,7 +1775,7 @@
 
             {% if critical_alerts %}
             <h2 id="critical-alerts">CHECK #10: Critical Alerts Diff Validation (Info)</h2>
-            <p>Live PrometheusRule alerts from Prow GCS (HCP, Classic, and OSD GCP; OSD GCP skipped for OpenShift 5.x). Informational only. Inherit/silence are heuristics; predicted frequency is from the rule <code>for</code> duration.</p>
+            <p>Live PrometheusRule alerts from Prow GCS (HCP, Classic, and OSD GCP; OSD GCP skipped for OpenShift 5.1+, 5.0 supports GCP). Informational only. Inherit/silence are heuristics; predicted frequency is from the rule <code>for</code> duration.</p>
             {% if critical_alerts.note %}<p><em>{{ critical_alerts.note }}</em></p>{% endif %}
             {% if critical_alerts.validation_result == 'SKIP' %}
             <div style="background-color: #d1ecf1; border-left: 4px solid #0c5460; padding: 15px; margin: 20px 0; border-radius: 5px;">
@@ -1920,7 +1920,7 @@
 
             {% if cluster_install %}
             <h2 id="cluster-install">CHECK #11: Cluster Install and Delete Validation (Info)</h2>
-            <p>Live ClusterOperator and node health snapshots from Prow GCS (HCP, Classic, and OSD GCP; OSD GCP skipped for OpenShift 5.x). Informational only. The CI step captures install health before deprovision; delete-duration metrics are not in the snapshot yet.</p>
+            <p>Live ClusterOperator and node health snapshots from Prow GCS (HCP, Classic, and OSD GCP; OSD GCP skipped for OpenShift 5.1+, 5.0 supports GCP). Informational only. The CI step captures install health before deprovision; delete-duration metrics are not in the snapshot yet.</p>
             {% if cluster_install.note %}<p><em>{{ cluster_install.note }}</em></p>{% endif %}
             {% if cluster_install.validation_result == 'SKIP' %}
             <div style="background-color: #d1ecf1; border-left: 4px solid #0c5460; padding: 15px; margin: 20px 0; border-radius: 5px;">
@@ -1988,7 +1988,7 @@
 
             {% if e2e_validation %}
             <h2 id="e2e-validation">CHECK #12: Target E2E Validation and alert monitoring</h2>
-            <p>Hybrid check. Target-version only. Consumes existing <code>junit-rosa-e2e.xml</code> from <code>as: rosa-e2e-test</code>. Fetches HCP, Classic, and OSD GCP JUnit. OSD GCP is skipped for OpenShift 5.x. Ordinary failed tests are reported as FAIL in this report and do not fail the gap-analysis job. Alert monitoring is a hard gate: a present-and-failing <code>VerifyNoCriticalAlerts</code> fails Check #12 (exit 1) and the job; absent → SKIP.</p>
+            <p>Hybrid check. Target-version only. Consumes existing <code>junit-rosa-e2e.xml</code> from <code>as: rosa-e2e-test</code>. Fetches HCP, Classic, and OSD GCP JUnit. OSD GCP is skipped for OpenShift 5.1+ (5.0 supports GCP). Ordinary failed tests are reported as FAIL in this report and do not fail the gap-analysis job. Alert monitoring is a hard gate: a present-and-failing <code>VerifyNoCriticalAlerts</code> fails Check #12 (exit 1) and the job; absent → SKIP.</p>
             {% if e2e_validation.note %}<p><em>{{ e2e_validation.note }}</em></p>{% endif %}
             {% if e2e_validation.validation_result == 'SKIP' %}
             <div style="background-color: #d1ecf1; border-left: 4px solid #0c5460; padding: 15px; margin: 20px 0; border-radius: 5px;">

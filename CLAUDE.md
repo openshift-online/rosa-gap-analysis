@@ -79,7 +79,7 @@ make lint
 ./scripts/gap-all.sh --version 4.21  # GA: z-stream comparison
 ./scripts/gap-all.sh --version 4.22  # Pre-GA: cross-minor
 ./scripts/gap-all.sh --version 5.0   # 5.x: 4.22 → 5.0 (special mapping)
-./scripts/gap-all.sh --version 5.1   # 5.x: 4.23 → 5.1 (special mapping)
+./scripts/gap-all.sh --version 5.1   # 5.x: 5.0 → 5.1 (normal progression)
 OPENSHIFT_VERSION=4.22 ./scripts/gap-all.sh
 
 # Explicit versions (both required)
@@ -172,10 +172,9 @@ export GH_TOKEN="..." && ./ci/prow-autofix.sh
   - **GA or older** (version ≤ GA): z-stream comparison (e.g., `--version 4.21` → BASE=4.21.14, TARGET=4.21.15, both stable)
   - **Pre-GA in 4-dev-preview** (e.g., 4.22): cross-minor comparison (e.g., `--version 4.22` → BASE=4.21.15 stable, TARGET=4.22.0-rc.3 candidate if available, else CI/nightly)
   - **Other 4.x releases** (e.g., 4.23): cross-minor comparison (e.g., `--version 4.23` → BASE=4.22.0-rc.3 candidate, TARGET=4.23.0-rc.0 candidate if available, else CI/nightly)
-  - **OpenShift 5.x special mappings** (major version transition from 4.x):
-    - `--version 5.0` → BASE=4.22.x (latest stable), TARGET=5.0.0-rc.x (reflects 4.22 → 5.0 upgrade path)
-    - `--version 5.1` → BASE=4.23.x (latest candidate), TARGET=5.1.0-rc.x (reflects 4.23 → 5.1 upgrade path)
-    - `--version 5.2+` → BASE=5.(x-1) (normal progression, e.g., 5.1.x → 5.2.0-rc.x)
+  - **OpenShift 5.x mappings** (major version transition from 4.x): only 5.0 is special
+    - `--version 5.0` → BASE=4.22.x (latest stable), TARGET=5.0.0-rc.x (special mapping: first major bump, 4.22 → 5.0; not the adjacent 4.23)
+    - `--version 5.1+` → BASE=5.(x-1) (normal progression, e.g., `--version 5.1` → BASE=5.0.x, `--version 5.2` → BASE=5.1.x). 4.23 → 5.1 is a valid upgrade/ack path (ack candidate directories) but **not** the `--version 5.1` baseline, which is 5.0
   - Uses sorted Sippy releases to find previous version; baseline prefers stable, target prefers candidate
 - **Explicit versions**: `--baseline` AND `--target` (both required); minor versions (e.g., `--baseline 4.21 --target 4.22`) are resolved the same way as auto-detect (4.21 → 4.21.11, 4.22 → 4.22.0-rc.0); full versions (e.g., `4.21.7`, `4.22.0-rc.0`) are used as-is
 - **Precedence**: `--version` > `OPENSHIFT_VERSION` > `--baseline` AND `--target` (both required) > `BASE_VERSION` AND `TARGET_VERSION` (both required) > auto-detect

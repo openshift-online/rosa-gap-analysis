@@ -504,7 +504,7 @@ Exit Codes:
             "Informational check. Snapshots come from live HCP, Classic, and OSD GCP "
             "PrometheusRule alerts. Each topology is compared to itself. HCP also compares "
             "management-cluster alerts (control plane) when ARTIFACT_DIR/management/ is present. "
-            "OSD GCP is skipped for OpenShift 5.x (AWS/STS-only). "
+            "OSD GCP is skipped for OpenShift 5.1+ (AWS/STS-only; 5.0 supports GCP). "
             "Inherit/silence/review recommendations are heuristics from severity, namespace, and runbook; "
             "not-applicable marks rule groups that can never fire on the target ROSA topology "
             "(scoped by version and topology). "

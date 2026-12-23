@@ -541,10 +541,12 @@ See [release-notes-fleet-risk.md](release-notes-fleet-risk.md) for prerequisites
 Starting with OpenShift 5.0, the framework supports special version mappings to handle the major version transition from 4.x to 5.x:
 
 **Upgrade Paths:**
-- 4.19 → 4.20 → 4.21 → 4.22 → 4.23 (continues in 4.x line)
-- 4.22 → 5.0 (first major bump to 5.x)
-- 4.23 → 5.1 (second path to 5.x)
+- 4.19 → 4.20 → 4.21 → 4.22 → 4.23 (continues in 4.x line; 4.23 is the last 4.x release)
+- 4.22 → 4.23 (normal) **and** 4.22 → 5.0 (first major bump to 5.x)
+- 4.23 → 5.1 (upgrade/ack path) **and** 5.0 → 5.1 (normal 5.x step)
 - 5.1 → 5.2 → 5.3 → ... (normal 5.x progression)
+
+A 5.1 cluster can come from **both** 4.23 (upgrade/ack path) and 5.0 (ordinary minor step). For gap analysis, `--version 5.1` resolves the baseline to **5.0.x** (normal progression). The 4.23 → 5.1 jump is honored via the ack candidate directories (CHECK #2/#4 accept the 5.1 ack for a 4.23 baseline), not the baseline resolution. Use `--baseline 4.23 --target 5.1` to compare that pair explicitly.
 
 **Special Baseline Mappings:**
 
@@ -552,9 +554,8 @@ When using `--version` or `OPENSHIFT_VERSION` with 5.x versions, the framework a
 
 | Target Version | Baseline Resolution | Example |
 |---------------|---------------------|---------|
-| `5.0` | 4.22.x (latest stable) | BASE=4.22.15, TARGET=5.0.0-rc.0 |
-| `5.1` | 4.23.x (latest candidate) | BASE=4.23.0-rc.1, TARGET=5.1.0-rc.0 |
-| `5.2+` | 5.(x-1) (normal progression) | BASE=5.1.5, TARGET=5.2.0-rc.0 |
+| `5.0` | 4.22.x (special mapping) | BASE=4.22.15, TARGET=5.0.0-rc.0 |
+| `5.1+` | 5.(x-1) (normal progression) | 5.1 → BASE=5.0.5, TARGET=5.1.0-rc.0 |
 
 **Usage Examples:**
 
@@ -564,9 +565,9 @@ When using `--version` or `OPENSHIFT_VERSION` with 5.x versions, the framework a
 python3 ./scripts/gap-aws-sts.py --version 5.0
 # Resolves to: baseline=4.22.15, target=5.0.0-rc.0
 
-# Compare 4.23 → 5.1 (second path to 5.x)
+# Compare 5.0 → 5.1 (normal 5.x progression)
 python3 ./scripts/gap-gcp-wif.py --version 5.1
-# Resolves to: baseline=4.23.0-rc.1, target=5.1.0-rc.0
+# Resolves to: baseline=5.0.5, target=5.1.0-rc.0
 
 # Compare 5.1 → 5.2 (normal 5.x progression)
 python3 ./scripts/gap-feature-gates.py --version 5.2
@@ -580,7 +581,7 @@ OPENSHIFT_VERSION=5.0 ./scripts/gap-all.sh
 # Resolves to: BASE=4.22.15, TARGET=5.0.0-rc.0
 
 OPENSHIFT_VERSION=5.1 ./scripts/gap-all.sh
-# Resolves to: BASE=4.23.0-rc.1, TARGET=5.1.0-rc.0
+# Resolves to: BASE=5.0.5, TARGET=5.1.0-rc.0
 
 # Using --version flag
 ./scripts/gap-all.sh --version 5.0  # Same as above
@@ -589,10 +590,10 @@ OPENSHIFT_VERSION=5.1 ./scripts/gap-all.sh
 
 **Why This Mapping Exists:**
 
-The special mappings for 5.0 and 5.1 reflect the actual OpenShift upgrade paths during the major version transition:
-- Clusters on 4.22 can upgrade to 5.0
-- Clusters on 4.23 can upgrade to 5.1
-- Starting with 5.2, upgrades follow normal sequential progression (5.1 → 5.2)
+The special baseline mapping for 5.0 reflects the actual OpenShift upgrade path during the major version transition:
+- Clusters on 4.22 can upgrade to 5.0, so `--version 5.0` → BASE 4.22 (not the adjacent 4.23)
+- Clusters on 4.23 can also upgrade to 5.1, but that is honored through the ack candidate directories (CHECK #2/#4), not baseline resolution; `--version 5.1` → BASE 5.0
+- Starting with 5.1, baselines follow normal sequential progression (5.0 → 5.1, 5.1 → 5.2)
 
 **Explicit Version Override:**
 

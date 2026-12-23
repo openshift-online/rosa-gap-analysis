@@ -71,7 +71,7 @@ See [Installation Guide](docs/getting-started.md) for detailed setup. Optional: 
 ./scripts/gap-all.sh --version 4.22  # Pre-GA: cross-minor (stable → candidate)
 ./scripts/gap-all.sh --version 4.23  # Other: cross-minor (candidate → candidate)
 ./scripts/gap-all.sh --version 5.0   # 5.x: 4.22 → 5.0 (special mapping)
-./scripts/gap-all.sh --version 5.1   # 5.x: 4.23 → 5.1 (special mapping)
+./scripts/gap-all.sh --version 5.1   # 5.x: 5.0 → 5.1 (normal progression)
 ./scripts/gap-all.sh --version 5.2   # 5.x: 5.1 → 5.2 (normal progression)
 OPENSHIFT_VERSION=4.22 ./scripts/gap-all.sh  # Same as --version 4.22
 
@@ -166,9 +166,10 @@ The framework supports special version mappings for the major version transition
 
 | Target | Baseline | Upgrade Path |
 |--------|----------|--------------|
-| `5.0` | `4.22.x` | 4.22 → 5.0 (first major bump) |
-| `5.1` | `4.23.x` | 4.23 → 5.1 (second path to 5.x) |
-| `5.2+` | `5.(x-1)` | Normal sequential progression |
+| `5.0` | `4.22.x` | 4.22 → 5.0 (first major bump; special mapping) |
+| `5.1+` | `5.(x-1)` | Normal sequential progression (5.1 → BASE 5.0) |
+
+> **Release paths:** 4.23 is the last 4.x release. 4.22 upgrades to **4.23 or 5.0**; 4.23 upgrades to **5.1**; and **5.0 also upgrades to 5.1**. So a 5.1 cluster can come from either 4.23 or 5.0 — but `--version 5.1` uses **5.0** as the gap-analysis baseline (the 4.23 → 5.1 jump is an upgrade/ack path, checked via the ack candidate directories, not the baseline). Only `5.0` needs a special baseline mapping (to 4.22); every later 5.x minor is ordinary progression.
 
 **Examples:**
 ```bash
@@ -176,9 +177,9 @@ The framework supports special version mappings for the major version transition
 ./scripts/gap-all.sh --version 5.0
 # Resolves to: baseline=4.22.15, target=5.0.0-rc.0
 
-# Compare 4.23 → 5.1
+# Compare 5.0 → 5.1 (normal progression)
 ./scripts/gap-all.sh --version 5.1
-# Resolves to: baseline=4.23.0-rc.1, target=5.1.0-rc.0
+# Resolves to: baseline=5.0.5, target=5.1.0-rc.0
 
 # Compare 5.1 → 5.2 (normal progression)
 ./scripts/gap-all.sh --version 5.2

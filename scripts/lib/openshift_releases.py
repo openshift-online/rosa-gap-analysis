@@ -679,11 +679,20 @@ def get_special_baseline_mapping(target_version):
     """
     Get special baseline version mapping for major version transitions.
 
+    This maps a 5.x target to the baseline that ``--version`` / OPENSHIFT_VERSION
+    resolves against. Only 5.0 is special: it crosses the major boundary, so its
+    baseline is 4.22 (not the numerically adjacent 4.23). Every later 5.x minor is
+    an ordinary minor step and is resolved WITHOUT a special mapping (5.1 → 5.0,
+    5.2 → 5.1, ...).
+
     OpenShift upgrade path mapping:
-    - 4.19 → 4.20 → 4.21 → 4.22 → 4.23 (continues)
-    - 4.22 → 5.0 (first major bump)
-    - 4.23 → 5.1 (second major bump)
-    - 5.1 → 5.2 → 5.3 → ... (normal progression)
+    - 4.19 → 4.20 → 4.21 → 4.22 → 4.23 (continues; 4.23 is the last 4.x release)
+    - 4.22 → 4.23 (normal) and 4.22 → 5.0 (first major bump)
+    - 5.0 → 5.1 → 5.2 → ... (normal 5.x progression)
+
+    Note on 5.1: a 4.23 cluster can also upgrade to 5.1, but that is an
+    *upgrade/ack* path (see get_special_target_mapping / get_ack_candidate_minors),
+    not the gap-analysis baseline. ``--version 5.1`` resolves the baseline to 5.0.
 
     Args:
         target_version: Target minor version (e.g., "5.0", "5.1")
@@ -691,10 +700,9 @@ def get_special_baseline_mapping(target_version):
     Returns:
         str: Special baseline version if mapping exists, None otherwise
     """
-    # Special mappings for 5.x transition
+    # Only the first major bump needs an override; 5.1+ is ordinary progression.
     special_mappings = {
         "5.0": "4.22",
-        "5.1": "4.23"
     }
 
     return special_mappings.get(target_version)
@@ -702,8 +710,14 @@ def get_special_baseline_mapping(target_version):
 
 def get_special_target_mapping(baseline_version):
     """
-    Get special target version mapping for major version transitions.
-    Inverse of get_special_baseline_mapping.
+    Get special target version mapping for major-version boundary baselines.
+
+    This is the upgrade/ack view: which 5.x target a 4.x baseline can jump to. It
+    is NOT the strict inverse of get_special_baseline_mapping — 4.23 → 5.1 lives
+    here (a 4.23 cluster upgrades to 5.1) even though ``--version 5.1`` resolves
+    its baseline to 5.0 (normal progression), so 5.1 has no special *baseline*
+    mapping. Used by resolve_gap_versions (--baseline only) and
+    get_ack_candidate_minors.
 
     Args:
         baseline_version: Baseline minor version (e.g., "4.22", "4.23")
@@ -731,11 +745,27 @@ def get_ack_candidate_minors(baseline_minor, target_minor):
     upgradeable. The check is satisfied if a valid ack is present in ANY candidate
     directory.
 
+    CCO unblocks the upgrade whenever an ack's ``upgradeable-to`` exceeds the
+    cluster's current minor — it does not name the destination — so the ack
+    published under the *next minor* directory (e.g. sts/4.23/, upgradeable-to
+    v4.23, selector 4.22) keeps a 4.22 cluster upgradeable past 4.22, including to
+    5.0. Both the next-minor directory AND the special major-transition directory
+    are therefore valid for EITHER boundary target: a 4.22 → 4.23 job and a
+    4.22 → 5.0 job both accept acks in {4.23, 5.0}. The per-directory selector
+    check (against the baseline expected for the version under test) still applies
+    in the caller, so a 4.22 z-stream (expected baseline 4.21) cannot pass on the
+    5.0 ack (selector 4.22).
+
+    The next-minor directory is only a candidate when that minor actually exists.
+    4.23 is the final 4.x release, so 4.23 → 5.1 is the only path out of 4.23 and
+    its candidate list is just [5.1] (there is no later 4.x directory).
+
     This returns the cloud-agnostic upgrade candidates, shared by STS (CHECK #2)
     and WIF (CHECK #4). Both clouds publish the alternate-target directory — e.g.
     both sts/5.0/ and wif/5.0/ exist and carry the 4.22 baseline selector — so
-    neither caller filters the 5.x candidate. (WIF is still skipped outright when
-    the target itself is 5.x; that is handled in gap-gcp-wif.py's main(), not here.)
+    neither caller filters the 5.0 candidate. (WIF is still skipped outright when
+    the target itself is 5.1+; that is handled in gap-gcp-wif.py's main(), not
+    here.)
 
     For ordinary minor progressions (e.g. 4.21 → 4.22, where the baseline has no
     special target mapping) the candidate list is just [target_minor], so
@@ -746,13 +776,21 @@ def get_ack_candidate_minors(baseline_minor, target_minor):
         target_minor: Target minor version being analyzed (e.g., "4.23")
 
     Returns:
-        list[str]: Ordered, de-duplicated candidate minors, target_minor first.
+        list[str]: De-duplicated candidate minors, sorted ascending by version.
     """
-    candidates = [target_minor]
+    candidates = {target_minor}
     special_target = get_special_target_mapping(baseline_minor)
-    if special_target and special_target not in candidates:
-        candidates.append(special_target)
-    return candidates
+    if special_target:
+        # Baseline sits at a major-version boundary: both the next minor and the
+        # special (major-transition) target directory keep it upgradeable, so
+        # accept either regardless of which one the caller asked for. The next
+        # minor only counts when it is itself a recognized release (has its own
+        # mapping) — e.g. 4.23 exists; there is no 4.x release after 4.23.
+        candidates.add(special_target)
+        next_minor = get_next_minor_version(baseline_minor)
+        if get_special_target_mapping(next_minor):
+            candidates.add(next_minor)
+    return sorted(candidates, key=lambda m: tuple(int(p) for p in m.split('.')))
 
 
 def resolve_gap_versions(version=None, baseline=None, target=None):
@@ -838,8 +876,9 @@ def resolve_openshift_version(openshift_version):
       - Example: 4.22 → BASE=4.21.15, TARGET=4.22.0-rc.3
 
     Special version mappings for major transitions:
-      - 5.0 → BASE=4.22.x (not 4.23)
-      - 5.1 → BASE=4.23.x (not 5.0)
+      - 5.0 → BASE=4.22.x (not the adjacent 4.23; first major bump)
+      - 5.1 → BASE=5.0.x (normal 5.x progression; 4.23 → 5.1 is an upgrade/ack
+        path only, not the --version 5.1 baseline)
 
     Args:
         openshift_version: Version to resolve (e.g., "4.21", "4.22", "5.0")
@@ -897,7 +936,8 @@ def resolve_openshift_version(openshift_version):
         # Pre-GA version → cross-minor comparison
         log_info(f"Version {openshift_version} is pre-GA (GA={ga_version}), using cross-minor comparison")
 
-        # Check for special baseline mapping first (e.g., 5.0 → 4.22, 5.1 → 4.23)
+        # Check for special baseline mapping first (only 5.0 → 4.22; 5.1+ falls
+        # through to the sorted-list previous minor, e.g. 5.1 → 5.0)
         special_baseline = get_special_baseline_mapping(openshift_version)
 
         if special_baseline:

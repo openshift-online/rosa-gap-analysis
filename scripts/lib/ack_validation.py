@@ -72,7 +72,8 @@ def calculate_expected_baseline(target_version):
     minor_part = parts[1].split('-')[0]  # Handle "21" from "4.21.0-ec.3"
     minor = int(minor_part)
 
-    # Check for special baseline mappings (e.g., 5.0 -> 4.22, 5.1 -> 4.23)
+    # Check for special baseline mappings (only 5.0 -> 4.22; 5.1 falls through to
+    # the minor-1 default, i.e. 5.0)
     from openshift_releases import get_special_baseline_mapping
     target_minor = f"{major}.{minor}"
     special_baseline = get_special_baseline_mapping(target_minor)

@@ -58,7 +58,7 @@ OPENSHIFT_VERSION=4.22 python3 ./scripts/gap-aws-sts.py
 
 # 5.x versions (special baseline mapping)
 python3 ./scripts/gap-aws-sts.py --version 5.0   # 4.22 → 5.0
-OPENSHIFT_VERSION=5.1 python3 ./scripts/gap-aws-sts.py  # 4.23 → 5.1
+OPENSHIFT_VERSION=5.1 python3 ./scripts/gap-aws-sts.py  # 5.0 → 5.1
 
 # Custom report directory
 python3 ./scripts/gap-aws-sts.py --version 4.22 --report-dir /custom/reports

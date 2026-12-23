@@ -391,7 +391,7 @@ Exit Codes:
             "health before deprovision; delete-duration metrics are not in the snapshot yet. "
             "Each topology is compared to itself. HCP also compares management-cluster "
             "install health (control plane) when ARTIFACT_DIR/management/ is present. "
-            "OSD GCP is skipped for OpenShift 5.x (AWS/STS-only)."
+            "OSD GCP is skipped for OpenShift 5.1+ (AWS/STS-only; 5.0 supports GCP)."
         ),
     }
 

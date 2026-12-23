@@ -843,6 +843,34 @@
                     </tr>
                     {% endif %}
 
+                    {% if account_roles %}
+                    <tr>
+                        <td><strong>CHECK #15:</strong> Account Role Permission Validation</td>
+                        <td>
+                            {% if account_roles.validation_result == 'FAIL' %}
+                            <span class="removed">❌ FAIL</span>
+                            {% elif account_roles.validation_result == 'ERROR' %}
+                            <span class="removed">❌ ERROR</span>
+                            {% elif account_roles.validation_result == 'SKIP' %}
+                            <span class="changed">ℹ SKIP</span>
+                            {% else %}
+                            <span class="added">✅ PASS</span>
+                            {% endif %}
+                        </td>
+                        <td style="text-align: center;">-</td>
+                        <td style="text-align: center;">{{ account_roles.summary.differences_count or 0 }}</td>
+                        <td>
+                            {% if account_roles.validation_result in ['SKIP', 'ERROR'] %}
+                            {{ account_roles.error_message or account_roles.note or 'STS policies unavailable' }}
+                            {% else %}
+                            {{ account_roles.summary.total_missing or 0 }} permission(s) across
+                            {{ account_roles.summary.roles_with_gaps or 0 }} role file(s)
+                            ({{ account_roles.baseline_minor }} → {{ account_roles.target_minor }}, ref {{ account_roles.ref }})
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endif %}
+
                     {% if feature_gates %}
                     {% if feature_gates.comparison %}
                     {% set fg_added = feature_gates.comparison.added|length %}
@@ -2188,6 +2216,49 @@
                 &#9989; No catalogued fleet-risk rule matched the target release notes.
             </div>
             {% endif %}
+            {% endif %}
+            {% endif %}
+
+            {% if account_roles %}
+            <h2 id="account-roles">CHECK #15: Account Role Permission Validation</h2>
+            <p>Finds AWS IAM permissions a cluster's account/operator/instance roles would be missing when upgrading from <strong>{{ account_roles.baseline }}</strong> to <strong>{{ account_roles.target }}</strong>. Compares the target minor's managed-cluster-config <code>resources/sts/{{ account_roles.target_minor }}/</code> role policies against the baseline minor <code>resources/sts/{{ account_roles.baseline_minor }}/</code> (ref <code>{{ account_roles.ref }}</code>), per role (wildcard-aware). Standard check: any role missing permissions FAILs. Unavailable/not-scaffolded policies SKIP; same-minor (z-stream) comparisons SKIP.</p>
+            {% if account_roles.note %}<p><em>{{ account_roles.note }}</em></p>{% endif %}
+            {% if account_roles.validation_result == 'SKIP' %}
+            <div style="background-color: #d1ecf1; border-left: 4px solid #0c5460; padding: 15px; margin: 20px 0; border-radius: 5px;">
+                <strong>Skipped:</strong> {{ account_roles.error_message or account_roles.note or 'STS role policies were not available to validate.' }}
+            </div>
+            {% elif account_roles.validation_result == 'ERROR' %}
+            <div style="background-color: #f8d7da; border-left: 4px solid #721c24; padding: 15px; margin: 20px 0; border-radius: 5px;">
+                <strong>Error:</strong> {{ account_roles.error_message or account_roles.note or 'STS role policies could not be read.' }}
+            </div>
+            {% elif account_roles.validation_result == 'FAIL' %}
+            <div style="background-color: #f8d7da; border-left: 4px solid #721c24; padding: 15px; margin: 20px 0; border-radius: 5px;">
+                <strong>Failed:</strong> upgrading from {{ account_roles.baseline_minor }} → {{ account_roles.target_minor }} would be missing {{ account_roles.summary.total_missing or 0 }} permission(s) across {{ account_roles.summary.roles_with_gaps or 0 }} role file(s).
+            </div>
+            {% else %}
+            <div style="background-color: #e8f5e9; border-left: 4px solid #155724; padding: 15px; margin: 20px 0; border-radius: 5px;">
+                <strong>Passed:</strong> upgrading from {{ account_roles.baseline_minor }} has every permission {{ account_roles.target_minor }} needs.
+            </div>
+            {% endif %}
+            {% if account_roles.sources %}
+            <table>
+                <thead><tr><th>Upgrade from</th><th style="text-align: center;">Missing</th><th>Roles missing permissions</th></tr></thead>
+                <tbody>
+                    {% for s in account_roles.sources %}
+                    <tr>
+                        <td><code>{{ s.minor }} → {{ account_roles.target_minor }}</code></td>
+                        <td style="text-align: center;">{% if s.missing_count == 0 %}<span class="added">0</span>{% else %}<span class="removed">{{ s.missing_count }}</span>{% endif %}</td>
+                        <td>
+                            {% if s.missing_roles %}
+                            {% for role, actions in s.missing_roles | dictsort %}
+                            <div><strong>{{ role }}</strong>: {% for a in actions %}<code class="removed">{{ a.action }}</code>{% if a.required_by_release is sameas false %} <span style="color:#555;" title="installer/control-plane role policy; not a CredentialsRequest (still required)">(policy-curated)</span>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</div>
+                            {% endfor %}
+                            {% else %}—{% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
             {% endif %}
             {% endif %}
 

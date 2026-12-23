@@ -27,11 +27,12 @@ Read these rules first:
 | 12 | `gap-e2e-validation.py` | `e2e-validation` | Hybrid: e2e quality informational (report FAIL does not fail job); alert-monitoring `VerifyNoCriticalAlerts` FAIL → exit 1 |
 | 13 | `gap-upgrade-e2e.py` | `upgrade-e2e` | FAIL → exit 1 |
 | 14 | `gap-release-notes-fleet-risk.py` | `release-notes` | Informational; SKIP if notes unavailable |
+| 15 | `gap-account-roles.py` | `account-roles` | FAIL → exit 1 |
 
 **Orchestration notes:**
-- **14 checks** today; next new check is **#15** (insert before `feature-gates` in `gap-all.sh`).
+- **15 checks** today; next new check is **#16** (insert before `feature-gates` in `gap-all.sh`).
 - `gap-all.sh` sets `GAP_FULL_REPORT=1` by default (per-check JSON + `status-check-<n>.json` + combined HTML/JSON).
-- `--steps` values: `aws,gcp,ocp,versions-channels,ocm-version-gate,api-resources,critical-alerts,cluster-install,e2e-validation,upgrade-e2e,release-notes,feature-gates` (not `ocp-gate`).
+- `--steps` values: `aws,gcp,ocp,versions-channels,ocm-version-gate,api-resources,critical-alerts,cluster-install,e2e-validation,upgrade-e2e,release-notes,account-roles,feature-gates` (not `ocp-gate`).
 - Standalone GA script: `scripts/prod/gap-ga-validation.py` (not in `gap-all.sh` / CI pipeline).
 - Unit tests: `make test` (`tests/`).
 
@@ -89,7 +90,7 @@ This is a high-impact change affecting multiple areas.
 ### Files to Update:
 1. scripts/gap-all.sh (add execution step before feature gates)
 2. scripts/generate-combined-report.py (add to aggregation)
-3. docs/validation-checks.md (add check #14 — next after current 13)
+3. docs/validation-checks.md (add check #15 — next after current 14)
 4. README.md (update validation checks table)
 5. CLAUDE.md (update validation table)
 
@@ -155,9 +156,9 @@ I've detected a new gap script. Let me orchestrate all the related changes.
 ## Critical Ordering Rules
 
 1. **Feature Gates (check #8) ALWAYS runs last** in `gap-all.sh` — even when new scripts are added (new checks run before it)
-2. **Check numbers are globally sequential** — next new check is **#15** (after current 1–14)
+2. **Check numbers are globally sequential** — next new check is **#16** (after current 1–15)
 3. **Informational checks (#8–#11)** must not exit 1 on validation FAIL/SKIP. **Check #12 is hybrid**: ordinary e2e test FAIL stays informational (`status-check` status `WARNING`, exit 0), but a present-and-failing `VerifyNoCriticalAlerts` alert-monitoring test is a hard gate (`status-check` status `FAIL`, exit 1). Absent alert-monitoring test → SKIP (no FAIL)
-4. **Standard checks (#1–#7, #13)** exit 1 on validation FAIL
+4. **Standard checks (#1–#7, #13, #15)** exit 1 on validation FAIL
 5. **Execution errors** on any script (including informational) exit 1 and fail `gap-all.sh`
 
 ## Version 5.x Platform Rules
@@ -356,8 +357,9 @@ if __name__ == '__main__':
 9. Target E2E (check 12) — step `e2e-validation`
 10. Upgrade E2E (check 13) — step `upgrade-e2e`
 11. Release Notes Fleet Risk (check 14) — step `release-notes`
-12. **[NEW SCRIPT HERE]** (check #15+) — insert before feature gates
-13. Feature Gates (check 8) — step `feature-gates` — **ALWAYS LAST**
+12. Account Role Permissions (check 15) — step `account-roles`
+13. **[NEW SCRIPT HERE]** (check #16+) — insert before feature gates
+14. Feature Gates (check 8) — step `feature-gates` — **ALWAYS LAST**
 
 When adding a script, update in `gap-all.sh`:
 - `STEPS` validation list and default `STEPS_ARRAY`
@@ -422,7 +424,7 @@ Before committing changes involving gap scripts:
 - Update essential commands if new patterns introduced
 
 **README.md:**
-- Update validation checks table (currently **14 checks** → N after adding a script)
+- Update validation checks table (currently **15 checks** → N after adding a script)
 - Update examples if relevant
 
 ## Anti-Patterns to Avoid

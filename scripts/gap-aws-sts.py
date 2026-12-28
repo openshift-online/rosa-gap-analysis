@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).parent / 'lib'))
 sys.path.insert(0, str(Path(__file__).parent))
 
 from common import log_info, log_success, log_error, log_warning, check_command, is_pre_ga_version
-from openshift_releases import resolve_gap_versions, extract_minor_version
+from openshift_releases import resolve_gap_versions, extract_minor_version, get_ack_candidate_minors
 from reporters import generate_html_report, generate_json_report, generate_status_report
 from reporters import build_status_details, collect_errors, format_failure_message
 import shutil
@@ -29,6 +29,165 @@ from ack_validation import (
 
 
 from marketplace import check_aws_marketplace_enablement
+
+
+def _validate_sts_ack_directory(candidate_minor, expected_baseline):
+    """
+    Validate a single STS admin-acknowledgment directory.
+
+    Fetches and validates both acknowledgment files under
+    deploy/osd-cluster-acks/sts/{candidate_minor}/:
+      - config.yaml (baseline version + api.openshift.com/sts selector)
+      - osd-sts-ack_CloudCredential.yaml (upgradeable-to v{candidate_minor})
+
+    Args:
+        candidate_minor: Minor version directory to validate (e.g., "4.23")
+        expected_baseline: Expected baseline version in config.yaml (e.g., "4.22")
+
+    Returns:
+        dict with keys: candidate_minor, status, valid, expected_baseline,
+        actual_baseline, files_checked, errors
+    """
+    base_url = f"https://raw.githubusercontent.com/openshift/managed-cluster-config/master/deploy/osd-cluster-acks/sts/{candidate_minor}"
+
+    dir_result = {
+        'candidate_minor': candidate_minor,
+        'status': 'PASS',
+        'valid': True,
+        'expected_baseline': expected_baseline,
+        'actual_baseline': None,
+        'files_checked': {},
+        'errors': []
+    }
+
+    # Check config.yaml
+    config_url = f"{base_url}/config.yaml"
+    config_result = {'exists': False, 'valid': False, 'errors': []}
+
+    try:
+        config_data = fetch_yaml_from_url(config_url)
+        if config_data is None:
+            config_result['errors'].append("File not found")
+            dir_result['errors'].append("config.yaml not found")
+        else:
+            config_result['exists'] = True
+            is_valid, errors, actual_baseline = validate_config_yaml(
+                config_data,
+                expected_baseline,
+                selector_key="api.openshift.com/sts",
+                selector_value="true"
+            )
+            config_result['valid'] = is_valid
+            config_result['errors'] = errors
+            dir_result['actual_baseline'] = actual_baseline
+
+            if not is_valid:
+                dir_result['errors'].extend(errors)
+    except Exception as e:
+        config_result['errors'].append(f"Error: {e}")
+        dir_result['errors'].append(f"config.yaml error: {e}")
+
+    dir_result['files_checked']['config.yaml'] = config_result
+
+    # Check CloudCredential.yaml
+    cc_url = f"{base_url}/osd-sts-ack_CloudCredential.yaml"
+    cc_result = {'exists': False, 'valid': False, 'errors': []}
+
+    try:
+        cc_data = fetch_yaml_from_url(cc_url)
+        if cc_data is None:
+            cc_result['errors'].append("File not found")
+            dir_result['errors'].append("osd-sts-ack_CloudCredential.yaml not found")
+        else:
+            cc_result['exists'] = True
+            is_valid, errors, actual_version = validate_cloudcredential_yaml(cc_data, candidate_minor)
+            cc_result['valid'] = is_valid
+            cc_result['errors'] = errors
+
+            if not is_valid:
+                dir_result['errors'].extend(errors)
+    except Exception as e:
+        cc_result['errors'].append(f"Error: {e}")
+        dir_result['errors'].append(f"CloudCredential error: {e}")
+
+    dir_result['files_checked']['osd-sts-ack_CloudCredential.yaml'] = cc_result
+
+    dir_valid = (
+        config_result.get('valid', False) and
+        cc_result.get('valid', False) and
+        len(dir_result['errors']) == 0
+    )
+    dir_result['valid'] = dir_valid
+    dir_result['status'] = 'PASS' if dir_valid else 'FAIL'
+
+    return dir_result
+
+
+def _validate_sts_ack(baseline_minor, target_minor, expected_baseline):
+    """
+    Validate the STS admin acknowledgment across all candidate upgrade directories.
+
+    A baseline that sits at a major-version boundary (e.g., 4.22) can upgrade to
+    more than one target (4.23 OR 5.0). The STS ack only needs to be present in
+    ONE of the candidate directories to keep those clusters upgradeable, so this
+    check PASSes if any candidate directory validates.
+
+    For ordinary minor progressions the candidate list is just [target_minor],
+    so behaviour and error formatting are unchanged.
+
+    Args:
+        baseline_minor: Baseline minor version (e.g., "4.22")
+        target_minor: Target minor version (e.g., "4.23")
+        expected_baseline: Expected baseline version in config.yaml (e.g., "4.22")
+
+    Returns:
+        Aggregated check_2_admin_ack dict. Always carries the keys templates read
+        (status, errors, expected_baseline) plus candidate_minors, satisfied_by,
+        and candidate_results.
+    """
+    candidate_minors = get_ack_candidate_minors(baseline_minor, target_minor)
+
+    candidate_results = []
+    satisfied_by = None
+    for candidate_minor in candidate_minors:
+        log_info(f"CHECK #2: Validating deploy/osd-cluster-acks/sts/{candidate_minor}/ acknowledgment...")
+        dir_result = _validate_sts_ack_directory(candidate_minor, expected_baseline)
+        candidate_results.append(dir_result)
+        if dir_result['valid']:
+            satisfied_by = candidate_minor
+            break
+
+    valid = satisfied_by is not None
+    # Start from the directory the check was satisfied by (or the first candidate,
+    # which is always the target) so the templates' scalar keys stay populated.
+    primary = next(
+        (r for r in candidate_results if r['candidate_minor'] == satisfied_by),
+        candidate_results[0]
+    )
+
+    if valid:
+        errors = []
+    elif len(candidate_results) == 1:
+        # Single-candidate path keeps today's flat error list unchanged.
+        errors = list(candidate_results[0]['errors'])
+    else:
+        # Multiple candidates all failed — attribute each error to its directory.
+        errors = []
+        for r in candidate_results:
+            for err in r['errors']:
+                errors.append(f"sts/{r['candidate_minor']}/: {err}")
+
+    return {
+        'status': 'PASS' if valid else 'FAIL',
+        'valid': valid,
+        'expected_baseline': expected_baseline,
+        'actual_baseline': primary.get('actual_baseline'),
+        'files_checked': primary.get('files_checked', {}),
+        'errors': errors,
+        'candidate_minors': candidate_minors,
+        'satisfied_by': satisfied_by,
+        'candidate_results': candidate_results,
+    }
 
 
 def validate_sts_acknowledgment(baseline, target, comparison=None, baseline_cr_dir=None, target_cr_dir=None):
@@ -95,79 +254,11 @@ def validate_sts_acknowledgment(baseline, target, comparison=None, baseline_cr_d
     # ═══════════════════════════════════════════════════════════════
     # CHECK #2: Admin Acknowledgment Validation (deploy/osd-cluster-acks/sts/{version}/)
     # ═══════════════════════════════════════════════════════════════
-    log_info(f"CHECK #2: Validating deploy/osd-cluster-acks/sts/{target_minor}/ acknowledgment...")
-
-    base_url = f"https://raw.githubusercontent.com/openshift/managed-cluster-config/master/deploy/osd-cluster-acks/sts/{target_minor}"
-
-    check_2_result = {
-        'status': 'PASS',
-        'valid': True,
-        'expected_baseline': expected_baseline,
-        'actual_baseline': None,
-        'files_checked': {},
-        'errors': []
-    }
-
-    # Check config.yaml
-    config_url = f"{base_url}/config.yaml"
-    config_result = {'exists': False, 'valid': False, 'errors': []}
-
-    try:
-        config_data = fetch_yaml_from_url(config_url)
-        if config_data is None:
-            config_result['errors'].append(f"File not found")
-            check_2_result['errors'].append("config.yaml not found")
-        else:
-            config_result['exists'] = True
-            is_valid, errors, actual_baseline = validate_config_yaml(
-                config_data,
-                expected_baseline,
-                selector_key="api.openshift.com/sts",
-                selector_value="true"
-            )
-            config_result['valid'] = is_valid
-            config_result['errors'] = errors
-            check_2_result['actual_baseline'] = actual_baseline
-
-            if not is_valid:
-                check_2_result['errors'].extend(errors)
-    except Exception as e:
-        config_result['errors'].append(f"Error: {e}")
-        check_2_result['errors'].append(f"config.yaml error: {e}")
-
-    check_2_result['files_checked']['config.yaml'] = config_result
-
-    # Check CloudCredential.yaml
-    cc_url = f"{base_url}/osd-sts-ack_CloudCredential.yaml"
-    cc_result = {'exists': False, 'valid': False, 'errors': []}
-
-    try:
-        cc_data = fetch_yaml_from_url(cc_url)
-        if cc_data is None:
-            cc_result['errors'].append(f"File not found")
-            check_2_result['errors'].append("osd-sts-ack_CloudCredential.yaml not found")
-        else:
-            cc_result['exists'] = True
-            is_valid, errors, actual_version = validate_cloudcredential_yaml(cc_data, target_minor)
-            cc_result['valid'] = is_valid
-            cc_result['errors'] = errors
-
-            if not is_valid:
-                check_2_result['errors'].extend(errors)
-    except Exception as e:
-        cc_result['errors'].append(f"Error: {e}")
-        check_2_result['errors'].append(f"CloudCredential error: {e}")
-
-    check_2_result['files_checked']['osd-sts-ack_CloudCredential.yaml'] = cc_result
-
-    check_2_valid = (
-        config_result.get('valid', False) and
-        cc_result.get('valid', False) and
-        len(check_2_result['errors']) == 0
-    )
-
-    check_2_result['valid'] = check_2_valid
-    check_2_result['status'] = 'PASS' if check_2_valid else 'FAIL'
+    # A baseline at a major-version boundary (e.g., 4.22) can upgrade to more than
+    # one target (4.23 OR 5.0); the ack only needs to exist in ONE candidate dir.
+    baseline_minor = extract_minor_version(baseline)
+    check_2_result = _validate_sts_ack(baseline_minor, target_minor, expected_baseline)
+    check_2_valid = check_2_result['valid']
 
     result['check_2_admin_ack'] = check_2_result
 
@@ -545,8 +636,11 @@ Exit Codes:
     check_2 = validation_details['check_2_admin_ack']
 
     target_minor = extract_minor_version(target)
+    # The ack may be satisfied by an alternate upgrade target (e.g., 5.0 for a 4.22
+    # baseline); point the location link at the directory that satisfied the check.
+    ack_minor = check_2.get('satisfied_by') or target_minor
     mcc_sts_url = f"https://github.com/openshift/managed-cluster-config/tree/master/resources/sts/{target_minor}"
-    mcc_ack_url = f"https://github.com/openshift/managed-cluster-config/tree/master/deploy/osd-cluster-acks/sts/{target_minor}"
+    mcc_ack_url = f"https://github.com/openshift/managed-cluster-config/tree/master/deploy/osd-cluster-acks/sts/{ack_minor}"
 
     # Check AWS Marketplace Enablement
     log_info("\nChecking AWS Marketplace Enablement...")
@@ -576,6 +670,9 @@ Exit Codes:
                 log_success(f"  ✓ Changes detected in {check_1['changed_files_count']} file(s)")
             log_success(f"\nCHECK #2: Admin Acknowledgment [{check_2['status']}]")
             log_success(f"  Location: {mcc_ack_url}")
+            candidate_minors = check_2.get('candidate_minors') or []
+            if len(candidate_minors) > 1 and check_2.get('satisfied_by'):
+                log_success(f"  ✓ Satisfied by sts/{check_2['satisfied_by']}/ (candidates: {', '.join(candidate_minors)})")
             log_success(f"  ✓ config.yaml: baseline version {check_2['actual_baseline']} matches expected")
             log_success(f"  ✓ CloudCredential: upgrade version validated")
 

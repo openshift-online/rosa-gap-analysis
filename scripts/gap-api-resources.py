@@ -538,7 +538,7 @@ Exit Codes:
             "Informational check. Snapshots come from live HCP, Classic, and OSD GCP clusters. "
             "Each topology is compared to itself. HCP also compares management-cluster "
             "API Resources and CRDs (control plane) when ARTIFACT_DIR/management/ is present. "
-            "OSD GCP is skipped for OpenShift 5.x (AWS/STS-only)."
+            "OSD GCP is skipped for OpenShift 5.1+ (AWS/STS-only; 5.0 supports GCP)."
         ),
     }
 

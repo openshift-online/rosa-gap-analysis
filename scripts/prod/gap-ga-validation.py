@@ -35,7 +35,7 @@ from common import (
     log_error,
     check_command,
     is_pre_ga_version,
-    is_version_5x,
+    is_gcp_supported,
 )
 from openshift_releases import resolve_openshift_version
 from reporters import generate_html_report, generate_json_report
@@ -490,7 +490,7 @@ class GAReadinessValidator:
 
         aws_result = _marketplace.check_aws_marketplace_enablement(self.version)
         if skip_gcp:
-            gcp_result = {'status': 'PASS', 'message': 'Skipped — 5.x is AWS/STS-only', 'channels': {}}
+            gcp_result = {'status': 'PASS', 'message': 'Skipped — 5.1+ is AWS/STS-only', 'channels': {}}
         else:
             gcp_result = _marketplace.check_gcp_marketplace_enablement(self.version)
 
@@ -598,7 +598,7 @@ class GAReadinessValidator:
         log_info("=========================================")
 
         major_minor = ".".join(self.version.split(".")[:2])
-        self._skip_gcp = is_version_5x(major_minor)
+        self._skip_gcp = not is_gcp_supported(major_minor)
 
         all_checks = {
             "Channel Availability": self.check_channel_availability,
@@ -610,8 +610,8 @@ class GAReadinessValidator:
         }
 
         if self._skip_gcp:
-            log_info("5.x detected — skipping GCP checks (AWS/STS-only)")
-            self.log_status("GCP WIF Template Compatibility", "PASS", "Skipped — 5.x is AWS/STS-only")
+            log_info("5.1+ detected — skipping GCP checks (AWS/STS-only)")
+            self.log_status("GCP WIF Template Compatibility", "PASS", "Skipped — 5.1+ is AWS/STS-only")
         else:
             all_checks["GCP WIF Template Compatibility"] = self.check_gcp_wif_compatibility
 

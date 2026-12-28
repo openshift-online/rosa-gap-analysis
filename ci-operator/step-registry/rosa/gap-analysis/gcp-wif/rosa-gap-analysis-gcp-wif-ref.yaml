@@ -26,6 +26,6 @@ ref:
     default: "staging"
     documentation: OCM environment for login; OCM/ROSA-backed data degrades gracefully if unavailable.
   documentation: |-
-    Runs gap-gcp-wif.py (Checks #3-4: GCP WIF templates and acknowledgments; skipped for 5.x targets). Standard check: FAIL fails the step. Reads resolved versions from ${SHARED_DIR}/gap-versions.env (or env),
+    Runs gap-gcp-wif.py (Checks #3-4: GCP WIF templates and acknowledgments; skipped for 5.1+ targets, 5.0 supports GCP). Standard check: FAIL fails the step. Reads resolved versions from ${SHARED_DIR}/gap-versions.env (or env),
     writes its report into ${SHARED_DIR}/gap-analysis-reports and ${ARTIFACT_DIR}.
     Requires the gap-analysis image (python3 + scripts/gap-*.py).

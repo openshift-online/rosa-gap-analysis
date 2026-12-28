@@ -1466,18 +1466,17 @@ get_latest_version_for_line() {
 get_special_baseline_mapping() {
     local target_version="$1"
 
-    # Special mappings for 5.x transition
+    # Baseline that --version/OPENSHIFT_VERSION resolves against. Only the first
+    # major bump (5.0) is special; 5.1+ is ordinary progression (5.1 → 5.0).
     # OpenShift upgrade path:
-    # - 4.19 → 4.20 → 4.21 → 4.22 → 4.23 (continues)
+    # - 4.19 → 4.20 → 4.21 → 4.22 → 4.23 (continues; 4.23 is the last 4.x release)
     # - 4.22 → 5.0 (first major bump)
-    # - 4.23 → 5.1 (second major bump)
-    # - 5.1 → 5.2 → 5.3 → ... (normal progression)
+    # - 5.0 → 5.1 → 5.2 → ... (normal progression)
+    # 4.23 → 5.1 is an upgrade/ack path (get_special_target_mapping), not the
+    # --version 5.1 baseline: --version 5.1 resolves to 5.0.
     case "$target_version" in
         "5.0")
             echo "4.22"
-            ;;
-        "5.1")
-            echo "4.23"
             ;;
         *)
             echo ""
@@ -1485,8 +1484,9 @@ get_special_baseline_mapping() {
     esac
 }
 
-# Get special target version mapping for major version transitions
-# Inverse of get_special_baseline_mapping
+# Get special target version mapping for major-version boundary baselines.
+# Upgrade/ack view (NOT the strict inverse of get_special_baseline_mapping):
+# 4.23 → 5.1 lives here even though --version 5.1 resolves its baseline to 5.0.
 # Usage: get_special_target_mapping "4.22"
 # Returns: Special target version if exists (e.g., "5.0"), empty string otherwise
 # Exit: 0 always
@@ -1600,7 +1600,8 @@ resolve_openshift_version() {
             log_info "Version ${openshift_version} is pre-GA (GA=${ga_version}), using cross-minor comparison"
         fi
 
-        # Check for special baseline mapping first (e.g., 5.0 → 4.22, 5.1 → 4.23)
+        # Check for special baseline mapping first (only 5.0 → 4.22; 5.1+ falls
+        # through to the sorted-list previous minor, e.g. 5.1 → 5.0)
         local special_baseline
         special_baseline=$(get_special_baseline_mapping "$openshift_version")
 

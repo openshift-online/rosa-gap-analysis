@@ -137,7 +137,7 @@ Generates:
 
 **Report Contents:**
 - **Check 9:** API Resources and CRD Diff Validation from live cluster snapshots (informational)
-- New / removed built-in API resources (HCP, Classic, and OSD GCP; OSD GCP skipped for 5.x)
+- New / removed built-in API resources (HCP, Classic, and OSD GCP; OSD GCP skipped for 5.1+; 5.0 supports GCP)
 - New / removed CRDs and their purpose
 - API and CRD version changes (promotions, removed versions, storage version)
 - Newly deprecated CRD versions that may affect managed services
@@ -194,7 +194,7 @@ Generates:
 - **Check 12:** Target-version rosa-e2e JUnit (`junit-rosa-e2e.xml` from `as: rosa-e2e-test`) — hybrid (e2e quality informational, alert monitoring gated)
 - Per-topology PASS/FAIL/SKIP and failed test names (ordinary e2e FAIL in the report does not fail the job)
 - Alert monitoring subsection: present+pass → PASS, present+fail → **FAIL (exit 1, fails the job)**, absent → SKIP
-- OSD GCP skipped when the target is 5.x
+- OSD GCP skipped when the target is 5.1+ (5.0 supports GCP)
 - SKIP when JUnit is not yet in GCS
 
 ### Upgrade Validation from Y-1 to Y with E2E Tests (Check 13)

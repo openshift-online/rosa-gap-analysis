@@ -480,20 +480,19 @@ def test_resolve_version_skips_freshly_ga_4x_line(monkeypatch):
     assert openshift_releases.resolve_openshift_version("4.22") == (None, None)
 
 
-def test_resolve_version_5_1_baseline_line_has_no_stable_release(monkeypatch, capsys):
-    """4.23 → 5.1 spans majors, and 4.23 has not shipped a stable release yet.
+def test_resolve_version_5_1_baseline_is_5_0(monkeypatch):
+    """--version 5.1 resolves the baseline to 5.0 (normal 5.x progression).
 
-    The baseline is looked up in 4-stable (not the GA major's 5-stable) and, finding
-    nothing there, fails loudly with diagnostics. Mirrors the shell resolver.
+    5.1 has no special *baseline* mapping: it falls through to the sorted-list
+    previous minor (5.0), whose latest stable is used. 4.23 → 5.1 remains a valid
+    upgrade/ack path but is not the --version 5.1 baseline. Mirrors the shell
+    resolver.
     """
     _stub_resolution(monkeypatch, ACCEPTED_STREAMS, "5.0")
-    with pytest.raises(SystemExit) as exc:
-        openshift_releases.resolve_openshift_version("5.1")
-    assert exc.value.code == 1
-
-    err = capsys.readouterr().err
-    assert "No stable versions found matching GA version line 4.23.x" in err
-    assert "4-stable holds 7 accepted version(s)" in err
+    assert openshift_releases.resolve_openshift_version("5.1") == (
+        "5.0.1",
+        "5.1.0-ec.1",
+    )
 
 
 # --- baseline / target precedence ------------------------------------------
@@ -557,3 +556,24 @@ def test_stream_lookup_diagnostic_names_public_api(capsys):
     err = capsys.readouterr().err
     assert openshift_releases.ACCEPTED_STREAMS_API in err
     assert "amd64.ocp.releases.ci.openshift.org" in err
+
+
+# ---- STS ack candidate minors ----------------------------------------------
+# A baseline at a major boundary (4.22) can upgrade to 4.23 OR 5.0, so CHECK #2
+# accepts the admin ack in either directory. Ordinary minors have one candidate.
+
+
+@pytest.mark.parametrize(
+    "baseline_minor,target_minor,expected",
+    [
+        ("4.22", "4.23", ["4.23", "5.0"]),  # boundary: next minor + special target
+        ("4.22", "5.0", ["4.23", "5.0"]),   # same pair for either 4.22 target
+        ("4.21", "4.22", ["4.22"]),         # ordinary minor: single candidate
+        ("4.23", "5.1", ["5.1"]),           # 4.23 is the last 4.x: only upgrade to 5.1
+    ],
+)
+def test_sts_ack_candidate_minors(baseline_minor, target_minor, expected):
+    assert (
+        openshift_releases.get_ack_candidate_minors(baseline_minor, target_minor)
+        == expected
+    )

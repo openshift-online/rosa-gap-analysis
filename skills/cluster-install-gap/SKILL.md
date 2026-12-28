@@ -14,7 +14,7 @@ compatibility:
 
 Compare ClusterOperator and node health on ROSA clusters using Cluster Install
 snapshots from Prow GCS. HCP, Classic, and OSD GCP, each compared to itself.
-OSD GCP is skipped for OpenShift 5.x.
+OSD GCP is skipped for OpenShift 5.1+ (5.0 supports GCP).
 
 ## When to Use
 
@@ -47,7 +47,7 @@ before deprovision. Files:
 - `nodes.json`
 
 Jobs covered: daily HCP, Classic STS, and OSD GCP periodics.
-OSD GCP is skipped for OpenShift 5.x (AWS/STS-only). Not HCP FIPS.
+OSD GCP is skipped for OpenShift 5.1+ (AWS/STS-only; 5.0 supports GCP). Not HCP FIPS.
 `--topology hcp` is HCP vs HCP. `--topology classic` is Classic vs Classic.
 `--topology osd-gcp` is OSD GCP vs OSD GCP.
 HCP also writes the same files under `management/` from the Red Hat

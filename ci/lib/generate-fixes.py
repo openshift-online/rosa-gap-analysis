@@ -231,28 +231,44 @@ def fetch_previous_wif_template(version):
 
 def calculate_previous_versions(target_version, count=3):
     """
-    Calculate previous N versions based on target version.
+    Calculate the previous versions by walking the baseline chain `count` levels
+    back, following the same upgrade edges as calculate_previous_version().
 
-    Example: target_version='4.22' → returns ['4.21', '4.20', '4.19']
+    This is boundary-aware: at the 4.x → 5.x boundary the chain branches to BOTH
+    predecessors (e.g. 5.1 comes after both 4.23 and 5.0), and 5.0's predecessor
+    is 4.22 (not the adjacent 4.23). Each level's predecessors come from
+    calculate_previous_version(), deduplicated, preserving discovery order. The
+    walk stops early when a level yields no new versions.
+
+    Examples:
+        target 4.22 → ['4.21', '4.20', '4.19']
+        target 5.0  → ['4.22', '4.21', '4.20']
+        target 5.1  → ['4.23', '5.0', '4.22', '4.21']   (boundary branches)
 
     Args:
-        target_version: Target version (e.g., '4.22.0-ec.4')
-        count: Number of previous versions to calculate (default: 3)
+        target_version: Target version (e.g., '4.22.0-ec.4', '5.1')
+        count: Number of levels to walk back (default: 3)
 
-    Returns: List of previous version strings
+    Returns: List of previous version strings (may exceed `count` when the chain
+        branches at a major boundary).
     """
-    minor_version = extract_minor_version(target_version)
-    major, minor = minor_version.split('.')
-    major_int = int(major)
-    minor_int = int(minor)
+    collected = []
+    seen = set()
+    frontier = [extract_minor_version(target_version)]
 
-    previous_versions = []
-    for i in range(1, count + 1):
-        prev_minor = minor_int - i
-        if prev_minor >= 0:
-            previous_versions.append(f"{major_int}.{prev_minor}")
+    for _ in range(count):
+        next_frontier = []
+        for version in frontier:
+            for prev in calculate_previous_version(version):
+                if prev not in seen:
+                    seen.add(prev)
+                    collected.append(prev)
+                    next_frontier.append(prev)
+        if not next_frontier:
+            break
+        frontier = next_frontier
 
-    return previous_versions
+    return collected
 
 
 def validate_wif_pattern_consistency(target_version):
@@ -661,14 +677,17 @@ def calculate_previous_version(target_minor):
     """
     Calculate the previous version(s) for acknowledgment files.
 
-    Upgrade edges:
+    Upgrade edges (4.23 is the last 4.x release — there is no 4.24):
     - 4.22 → 4.23 (normal)
     - 4.22 → 5.0 (major version jump)
-    - 4.23 → 4.24 (normal)
-    - 4.23 → 5.1 (major version jump)
+    - 4.23 → 5.1 (major version jump; last 4.x hop into 5.x)
     - 5.0 → 5.1 (normal within 5.x)
     - 5.1 → 5.2 (normal)
     - etc.
+
+    Note: this returns the acknowledgment baseline directories to copy from, so a
+    5.1 ack is seeded from BOTH 4.23 and 5.0 (either predecessor is valid). That is
+    distinct from gap-analysis baseline resolution, where --version 5.1 → 5.0.
 
     Args:
         target_minor: Target version (e.g., "5.0", "5.1", "4.22")

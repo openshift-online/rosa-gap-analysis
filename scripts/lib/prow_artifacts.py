@@ -18,7 +18,7 @@ from collections import Counter
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 
-from common import fetch_url, is_version_5x, log_info, log_warning
+from common import fetch_url, is_gcp_supported, log_info, log_warning
 from openshift_releases import extract_minor_version, fetch_sippy_ga_dates, is_ga_minor_version
 
 PROW_HISTORY_URL = "https://prow.ci.openshift.org/job-history/gs/test-platform-results/logs"
@@ -171,8 +171,9 @@ UPGRADE_DEFAULT_TOPOLOGIES = ("hcp", "classic", "osd-gcp")
 TOPOLOGY_CHOICES = DEFAULT_TOPOLOGIES
 TOPOLOGY_HELP = (
     "Topology to compare (repeatable). Default: hcp, classic, and osd-gcp. "
-    "Each topology is compared to itself. OSD GCP is skipped for OpenShift 5.x "
-    "(AWS/STS-only). HCP also compares management-cluster snapshots when present."
+    "Each topology is compared to itself. OSD GCP is skipped for OpenShift 5.1+ "
+    "(AWS/STS-only; 5.0 supports GCP). HCP also compares management-cluster "
+    "snapshots when present."
 )
 UPGRADE_TOPOLOGY_HELP = (
     "Topology to validate (repeatable). Default: hcp, classic, and osd-gcp. "
@@ -184,15 +185,17 @@ UPGRADE_TOPOLOGY_HELP = (
 def osd_gcp_skip_reason(*minors):
     """Return a SKIP reason when OSD GCP does not apply to these minors.
 
-    OpenShift 5.x is AWS/STS-only; OSD GCP has no 5.x jobs and no HCP variant.
+    OpenShift 5.1+ is AWS/STS-only; OSD GCP has no 5.1+ jobs and no HCP variant.
+    5.0 supports GCP, so it is not skipped by policy (a missing snapshot/JUnit is
+    still handled as SKIP by the caller).
     """
-    fives = [minor for minor in minors if minor and is_version_5x(minor)]
-    if not fives:
+    unsupported = [minor for minor in minors if minor and not is_gcp_supported(minor)]
+    if not unsupported:
         return None
-    shown = ", ".join(dict.fromkeys(fives))
+    shown = ", ".join(dict.fromkeys(unsupported))
     return (
         f"OSD GCP is not applicable for OpenShift {shown} "
-        "(5.x is AWS/STS-only)"
+        "(5.1+ is AWS/STS-only)"
     )
 
 
@@ -960,4 +963,3 @@ def find_upgrade_validation(target_minor, topology, build_limit=20):
 
     log_info(f"No Y-1→Y upgrade JUnit matching {target_minor} in recent runs of {job_name}")
     return None
-

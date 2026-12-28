@@ -78,7 +78,7 @@ On the worker, after `analyze-prow-failure.sh`, read `gap-analysis-full_*.json` 
 | #4 GCP WIF acks | `.gcp_wif.validation_details.check_2_admin_ack.status` |
 | #5 OCP admin acks | `.ocp_gate_ack.validation_result` |
 
-Permissions and files come from the JSON (`aws_sts.comparison.file_changes`, `actions.target_only`) — **not** from the branch name. Skip WIF generation for 5.x targets (AWS/STS-only).
+Permissions and files come from the JSON (`aws_sts.comparison.file_changes`, `actions.target_only`) — **not** from the branch name. Skip WIF generation for 5.1+ targets (AWS/STS-only; 5.0 supports GCP).
 
 | Latest result | Action |
 |--------|--------|

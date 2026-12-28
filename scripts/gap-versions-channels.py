@@ -13,7 +13,7 @@ from pathlib import Path
 # Add lib directory to path
 sys.path.insert(0, str(Path(__file__).parent / 'lib'))
 
-from common import log_info, log_success, log_error, log_warning, is_version_5x
+from common import log_info, log_success, log_error, log_warning, is_gcp_supported, is_version_5x
 from openshift_releases import resolve_gap_versions, extract_minor_version, fetch_sippy_ga_dates, is_ga_minor_version
 from reporters import generate_html_report, generate_json_report, generate_status_report
 from reporters import build_status_details, format_failure_message
@@ -600,7 +600,7 @@ def _print_version_block(role, full_ver, minor_ver, channel_analysis, marketplac
                 log_info(f"│  ROSA Classic:  ✗ disabled")
 
             if skip_gcp:
-                log_info(f"│  OSD GCP:       ⊘ skipped (5.x AWS/STS-only)")
+                log_info(f"│  OSD GCP:       ⊘ skipped (5.1+ AWS/STS-only)")
             else:
                 gcp = marketplace_analysis['gcp'][role_key]
                 if gcp['gcp_marketplace_enabled'] is None:
@@ -612,7 +612,7 @@ def _print_version_block(role, full_ver, minor_ver, channel_analysis, marketplac
         else:
             log_info(f"│  ROSA Classic:  — OCM not authenticated")
             if skip_gcp:
-                log_info(f"│  OSD GCP:       ⊘ skipped (5.x AWS/STS-only)")
+                log_info(f"│  OSD GCP:       ⊘ skipped (5.1+ AWS/STS-only)")
             else:
                 log_info(f"│  OSD GCP:       — OCM not authenticated")
 
@@ -703,15 +703,18 @@ Exit Codes:
     target_is_ga = is_ga_minor_version(target_minor, ga_dates)
     baseline_channels = GA_CHANNELS if baseline_is_ga else PRE_GA_CHANNELS
     target_channels = GA_CHANNELS if target_is_ga else PRE_GA_CHANNELS
-    skip_gcp_baseline = is_version_5x(baseline_minor)
-    skip_gcp_target = is_version_5x(target_minor)
+    skip_gcp_baseline = not is_gcp_supported(baseline_minor)
+    skip_gcp_target = not is_gcp_supported(target_minor)
+    # ROSA Classic severity depends on "is this a 5.x release" (WARN for all 5.x,
+    # including 5.0), which is NOT the same as GCP support (5.0 supports GCP).
+    target_is_5x = is_version_5x(target_minor)
 
     log_info(f"Baseline {baseline_minor} GA status: {'GA' if baseline_is_ga else 'pre-GA'} → channels: {baseline_channels}")
     log_info(f"Target {target_minor} GA status: {'GA' if target_is_ga else 'pre-GA'} → channels: {target_channels}")
     if skip_gcp_baseline:
-        log_info(f"Baseline {baseline_minor} is 5.x — OSD GCP skipped (AWS/STS-only)")
+        log_info(f"Baseline {baseline_minor} is 5.1+ — OSD GCP skipped (AWS/STS-only)")
     if skip_gcp_target:
-        log_info(f"Target {target_minor} is 5.x — OSD GCP skipped (AWS/STS-only)")
+        log_info(f"Target {target_minor} is 5.1+ — OSD GCP skipped (AWS/STS-only)")
 
     # Run analyses
     log_info("\nAnalyzing channel availability...")
@@ -765,8 +768,8 @@ Exit Codes:
 
     # Marketplace validation for GA targets:
     #   ROSA HCP:     missing → FAIL (mandatory, all versions)
-    #   ROSA Classic: missing → FAIL (4.x), WARN (5.x)
-    #   OSD GCP:      missing → FAIL (4.x only, skipped for 5.x)
+    #   ROSA Classic: missing → FAIL (4.x), WARN (5.x, including 5.0)
+    #   OSD GCP:      missing → FAIL (4.x and 5.0), skipped for 5.1+
     if target_is_ga:
         if not marketplace_analysis['hcp']['target']['hcp_enabled']:
             validation_result = 'FAIL'
@@ -776,7 +779,7 @@ Exit Codes:
         if marketplace_analysis.get('available'):
             aws_enabled = marketplace_analysis['aws']['target']['rosa_enabled']
             if not aws_enabled:
-                if skip_gcp_target:
+                if target_is_5x:
                     log_warning(f"Target {target_full} not enabled for ROSA Classic")
                 else:
                     validation_result = 'FAIL'
@@ -790,7 +793,7 @@ Exit Codes:
                 if not gcp_enabled:
                     validation_result = 'FAIL'
                     validation_errors.append(
-                        f"Target {target_full} not enabled for OSD GCP (mandatory for GA 4.x)"
+                        f"Target {target_full} not enabled for OSD GCP (mandatory for GA)"
                     )
                     log_error(validation_errors[-1])
         else:
@@ -881,7 +884,7 @@ Exit Codes:
             if gcp_status is not None:
                 log_fn(f"  {'✓' if gcp_status else '✗'} OSD GCP: {'available' if gcp_status else 'NOT available'}")
         else:
-            log_fn(f"  ⊘ OSD GCP: skipped (5.x is AWS/STS-only)")
+            log_fn(f"  ⊘ OSD GCP: skipped (5.1+ is AWS/STS-only)")
 
     log_fn("")
     if validation_result == 'PASS':

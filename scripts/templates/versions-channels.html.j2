@@ -335,7 +335,7 @@
 
         <h3>OSD GCP (via OCM API)</h3>
         {% if marketplace.gcp.baseline.skipped and marketplace.gcp.target.skipped %}
-        <p><span class="badge badge-na">Skipped</span> — 5.x is AWS/STS-only, OSD GCP not applicable</p>
+        <p><span class="badge badge-na">Skipped</span> — 5.1+ is AWS/STS-only, OSD GCP not applicable (5.0 supports GCP)</p>
         {% else %}
         <table>
             <thead>
@@ -344,12 +344,12 @@
             <tbody>
                 <tr>
                     <td><strong>Baseline:</strong> {{ baseline }}</td>
-                    <td>{% if marketplace.gcp.baseline.skipped %}<span class="badge badge-na">Skipped (5.x)</span>{% elif marketplace.gcp.baseline.gcp_marketplace_enabled is none %}<span class="badge badge-na">Not found</span>{% elif marketplace.gcp.baseline.gcp_marketplace_enabled %}<span class="badge badge-pass">Available</span>{% else %}<span class="badge badge-warn">Not available</span>{% endif %}</td>
+                    <td>{% if marketplace.gcp.baseline.skipped %}<span class="badge badge-na">Skipped (5.1+)</span>{% elif marketplace.gcp.baseline.gcp_marketplace_enabled is none %}<span class="badge badge-na">Not found</span>{% elif marketplace.gcp.baseline.gcp_marketplace_enabled %}<span class="badge badge-pass">Available</span>{% else %}<span class="badge badge-warn">Not available</span>{% endif %}</td>
                     <td>{% if marketplace.gcp.baseline.skipped %}-{% else %}{{ marketplace.gcp.baseline.channel_group or '-' }}{% endif %}</td>
                 </tr>
                 <tr>
                     <td><strong>Target:</strong> {{ target }}</td>
-                    <td>{% if marketplace.gcp.target.skipped %}<span class="badge badge-na">Skipped (5.x)</span>{% elif marketplace.gcp.target.gcp_marketplace_enabled is none %}<span class="badge badge-na">Not found</span>{% elif marketplace.gcp.target.gcp_marketplace_enabled %}<span class="badge badge-pass">Available</span>{% else %}<span class="badge badge-warn">Not available</span>{% endif %}</td>
+                    <td>{% if marketplace.gcp.target.skipped %}<span class="badge badge-na">Skipped (5.1+)</span>{% elif marketplace.gcp.target.gcp_marketplace_enabled is none %}<span class="badge badge-na">Not found</span>{% elif marketplace.gcp.target.gcp_marketplace_enabled %}<span class="badge badge-pass">Available</span>{% else %}<span class="badge badge-warn">Not available</span>{% endif %}</td>
                     <td>{% if marketplace.gcp.target.skipped %}-{% else %}{{ marketplace.gcp.target.channel_group or '-' }}{% endif %}</td>
                 </tr>
             </tbody>

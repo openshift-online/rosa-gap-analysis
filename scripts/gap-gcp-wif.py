@@ -14,8 +14,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent / 'lib'))
 sys.path.insert(0, str(Path(__file__).parent))
 
-from common import log_info, log_success, log_error, log_warning, check_command, is_pre_ga_version
-from openshift_releases import resolve_gap_versions, extract_minor_version
+from common import log_info, log_success, log_error, log_warning, check_command, is_pre_ga_version, is_gcp_supported
+from openshift_releases import resolve_gap_versions, extract_minor_version, get_ack_candidate_minors
 from reporters import generate_html_report, generate_json_report, generate_status_report
 from reporters import build_status_details, collect_errors, format_failure_message
 import shutil
@@ -29,6 +29,165 @@ from ack_validation import (
 
 
 from marketplace import check_gcp_marketplace_enablement
+
+
+def _validate_wif_ack_directory(candidate_minor, expected_baseline):
+    """
+    Validate a single GCP WIF admin-acknowledgment directory.
+
+    Fetches and validates both acknowledgment files under
+    deploy/osd-cluster-acks/wif/{candidate_minor}/:
+      - config.yaml (baseline version + api.openshift.com/wif selector)
+      - osd-wif-ack_CloudCredential.yaml (upgradeable-to v{candidate_minor})
+
+    Args:
+        candidate_minor: Minor version directory to validate (e.g., "4.23")
+        expected_baseline: Expected baseline version in config.yaml (e.g., "4.22")
+
+    Returns:
+        dict with keys: candidate_minor, status, valid, expected_baseline,
+        actual_baseline, files_checked, errors
+    """
+    base_url = f"https://raw.githubusercontent.com/openshift/managed-cluster-config/master/deploy/osd-cluster-acks/wif/{candidate_minor}"
+
+    dir_result = {
+        'candidate_minor': candidate_minor,
+        'status': 'PASS',
+        'valid': True,
+        'expected_baseline': expected_baseline,
+        'actual_baseline': None,
+        'files_checked': {},
+        'errors': []
+    }
+
+    # Check config.yaml
+    config_url = f"{base_url}/config.yaml"
+    config_result = {'exists': False, 'valid': False, 'errors': []}
+
+    try:
+        config_data = fetch_yaml_from_url(config_url)
+        if config_data is None:
+            config_result['errors'].append("File not found")
+            dir_result['errors'].append("config.yaml not found")
+        else:
+            config_result['exists'] = True
+            is_valid, errors, actual_baseline = validate_config_yaml(
+                config_data,
+                expected_baseline,
+                selector_key="api.openshift.com/wif",
+                selector_value="true"
+            )
+            config_result['valid'] = is_valid
+            config_result['errors'] = errors
+            dir_result['actual_baseline'] = actual_baseline
+
+            if not is_valid:
+                dir_result['errors'].extend(errors)
+    except Exception as e:
+        config_result['errors'].append(f"Error: {e}")
+        dir_result['errors'].append(f"config.yaml error: {e}")
+
+    dir_result['files_checked']['config.yaml'] = config_result
+
+    # Check CloudCredential.yaml
+    cc_url = f"{base_url}/osd-wif-ack_CloudCredential.yaml"
+    cc_result = {'exists': False, 'valid': False, 'errors': []}
+
+    try:
+        cc_data = fetch_yaml_from_url(cc_url)
+        if cc_data is None:
+            cc_result['errors'].append("File not found")
+            dir_result['errors'].append("osd-wif-ack_CloudCredential.yaml not found")
+        else:
+            cc_result['exists'] = True
+            is_valid, errors, actual_version = validate_cloudcredential_yaml(cc_data, candidate_minor)
+            cc_result['valid'] = is_valid
+            cc_result['errors'] = errors
+
+            if not is_valid:
+                dir_result['errors'].extend(errors)
+    except Exception as e:
+        cc_result['errors'].append(f"Error: {e}")
+        dir_result['errors'].append(f"CloudCredential error: {e}")
+
+    dir_result['files_checked']['osd-wif-ack_CloudCredential.yaml'] = cc_result
+
+    dir_valid = (
+        config_result.get('valid', False) and
+        cc_result.get('valid', False) and
+        len(dir_result['errors']) == 0
+    )
+    dir_result['valid'] = dir_valid
+    dir_result['status'] = 'PASS' if dir_valid else 'FAIL'
+
+    return dir_result
+
+
+def _validate_wif_ack(baseline_minor, target_minor, expected_baseline):
+    """
+    Validate the GCP WIF admin acknowledgment across all candidate upgrade dirs.
+
+    Mirrors the STS CHECK #2 multi-candidate logic: a baseline at a major-version
+    boundary can upgrade to more than one target, and the ack only needs to exist
+    in ONE candidate directory for the check to PASS.
+
+    The 5.x alternate IS a valid WIF candidate: managed-cluster-config publishes a
+    wif/{alternate}/ ack whose selector matches the 4.x baseline (e.g. wif/5.0/
+    carries baseline 4.22 + upgradeable-to v5.0), which is what keeps a 4.22 GCP/WIF
+    cluster upgradeable to 5.0. So WIF checks the same candidates as STS. (CHECK #4
+    is still skipped entirely when the TARGET itself is 5.1+ — handled in main().)
+
+    For ordinary minor progressions the candidate list is just [target_minor].
+
+    Args:
+        baseline_minor: Baseline minor version (e.g., "4.22")
+        target_minor: Target minor version (e.g., "4.23")
+        expected_baseline: Expected baseline version in config.yaml (e.g., "4.22")
+
+    Returns:
+        Aggregated check_2_admin_ack dict. Always carries the keys templates read
+        (status, errors, expected_baseline) plus candidate_minors, satisfied_by,
+        and candidate_results.
+    """
+    candidate_minors = get_ack_candidate_minors(baseline_minor, target_minor)
+
+    candidate_results = []
+    satisfied_by = None
+    for candidate_minor in candidate_minors:
+        log_info(f"CHECK #4: Validating deploy/osd-cluster-acks/wif/{candidate_minor}/ acknowledgment...")
+        dir_result = _validate_wif_ack_directory(candidate_minor, expected_baseline)
+        candidate_results.append(dir_result)
+        if dir_result['valid']:
+            satisfied_by = candidate_minor
+            break
+
+    valid = satisfied_by is not None
+    primary = next(
+        (r for r in candidate_results if r['candidate_minor'] == satisfied_by),
+        candidate_results[0]
+    )
+
+    if valid:
+        errors = []
+    elif len(candidate_results) == 1:
+        errors = list(candidate_results[0]['errors'])
+    else:
+        errors = []
+        for r in candidate_results:
+            for err in r['errors']:
+                errors.append(f"wif/{r['candidate_minor']}/: {err}")
+
+    return {
+        'status': 'PASS' if valid else 'FAIL',
+        'valid': valid,
+        'expected_baseline': expected_baseline,
+        'actual_baseline': primary.get('actual_baseline'),
+        'files_checked': primary.get('files_checked', {}),
+        'errors': errors,
+        'candidate_minors': candidate_minors,
+        'satisfied_by': satisfied_by,
+        'candidate_results': candidate_results,
+    }
 
 
 def validate_wif_acknowledgment(baseline, target, added_actions=None):
@@ -83,79 +242,13 @@ def validate_wif_acknowledgment(baseline, target, added_actions=None):
     # ═══════════════════════════════════════════════════════════════
     # CHECK #4: GCP WIF Admin Acknowledgment Validation (deploy/osd-cluster-acks/wif/{version}/)
     # ═══════════════════════════════════════════════════════════════
-    log_info(f"CHECK #4: Validating deploy/osd-cluster-acks/wif/{target_minor}/ acknowledgment...")
-
-    base_url = f"https://raw.githubusercontent.com/openshift/managed-cluster-config/master/deploy/osd-cluster-acks/wif/{target_minor}"
-
-    check_2_result = {
-        'status': 'PASS',
-        'valid': True,
-        'expected_baseline': expected_baseline,
-        'actual_baseline': None,
-        'files_checked': {},
-        'errors': []
-    }
-
-    # Check config.yaml
-    config_url = f"{base_url}/config.yaml"
-    config_result = {'exists': False, 'valid': False, 'errors': []}
-
-    try:
-        config_data = fetch_yaml_from_url(config_url)
-        if config_data is None:
-            config_result['errors'].append(f"File not found")
-            check_2_result['errors'].append("config.yaml not found")
-        else:
-            config_result['exists'] = True
-            is_valid, errors, actual_baseline = validate_config_yaml(
-                config_data,
-                expected_baseline,
-                selector_key="api.openshift.com/wif",
-                selector_value="true"
-            )
-            config_result['valid'] = is_valid
-            config_result['errors'] = errors
-            check_2_result['actual_baseline'] = actual_baseline
-
-            if not is_valid:
-                check_2_result['errors'].extend(errors)
-    except Exception as e:
-        config_result['errors'].append(f"Error: {e}")
-        check_2_result['errors'].append(f"config.yaml error: {e}")
-
-    check_2_result['files_checked']['config.yaml'] = config_result
-
-    # Check osd-wif-ack_CloudCredential.yaml
-    cc_url = f"{base_url}/osd-wif-ack_CloudCredential.yaml"
-    cc_result = {'exists': False, 'valid': False, 'errors': []}
-
-    try:
-        cc_data = fetch_yaml_from_url(cc_url)
-        if cc_data is None:
-            cc_result['errors'].append(f"File not found")
-            check_2_result['errors'].append("osd-wif-ack_CloudCredential.yaml not found")
-        else:
-            cc_result['exists'] = True
-            is_valid, errors, actual_version = validate_cloudcredential_yaml(cc_data, target_minor)
-            cc_result['valid'] = is_valid
-            cc_result['errors'] = errors
-
-            if not is_valid:
-                check_2_result['errors'].extend(errors)
-    except Exception as e:
-        cc_result['errors'].append(f"Error: {e}")
-        check_2_result['errors'].append(f"CloudCredential error: {e}")
-
-    check_2_result['files_checked']['osd-wif-ack_CloudCredential.yaml'] = cc_result
-
-    check_2_valid = (
-        config_result.get('valid', False) and
-        cc_result.get('valid', False) and
-        len(check_2_result['errors']) == 0
-    )
-
-    check_2_result['valid'] = check_2_valid
-    check_2_result['status'] = 'PASS' if check_2_valid else 'FAIL'
+    # Mirrors STS CHECK #2: a baseline at a major-version boundary can upgrade to
+    # more than one target, so the ack only needs to exist in ONE candidate dir.
+    # The 5.0 alternate is a valid candidate (wif/5.0/ exists in MCC); only 5.1+
+    # targets are skipped outright (handled in main()).
+    baseline_minor = extract_minor_version(baseline)
+    check_2_result = _validate_wif_ack(baseline_minor, target_minor, expected_baseline)
+    check_2_valid = check_2_result['valid']
 
     result['check_2_admin_ack'] = check_2_result
 
@@ -551,15 +644,11 @@ Exit Codes:
 
         sys.exit(0)
 
-    # Version 5.x+ is AWS/STS-only — no GCP/WIF support
-    target_major = 0
-    try:
-        target_major = int(extract_minor_version(target).split('.')[0])
-    except (ValueError, IndexError):
-        pass
+    # 5.1+ is AWS/STS-only — no GCP/WIF support (5.0 supports GCP/WIF).
+    target_minor_for_skip = extract_minor_version(target)
 
-    if target_major >= 5:
-        log_warning(f"Version {target} is 5.x+ (AWS/STS-only). GCP WIF is not applicable.")
+    if not is_gcp_supported(target_minor_for_skip):
+        log_warning(f"Version {target} is 5.1+ (AWS/STS-only). GCP WIF is not applicable.")
         log_info("Skipping GCP WIF analysis and generating dummy report.")
 
         timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
@@ -587,7 +676,7 @@ Exit Codes:
             },
             'gcp_marketplace': {
                 'status': 'PASS',
-                'message': f"GCP WIF is not applicable for OpenShift 5.x+ (target version is {target}). 5.x is AWS/STS-only.",
+                'message': f"GCP WIF is not applicable for OpenShift 5.1+ (target version is {target}). 5.1+ is AWS/STS-only.",
                 'channels': {}
             },
             'comparison': {
@@ -621,7 +710,7 @@ Exit Codes:
                 "removed_count": 0,
                 "validation_passed": True,
                 "validation_checked": False,
-                "message": f"GCP WIF not applicable for 5.x+ (target: {target}). AWS/STS-only."
+                "message": f"GCP WIF not applicable for 5.1+ (target: {target}). AWS/STS-only."
             },
             report_dir=report_dir,
         )
@@ -693,8 +782,11 @@ Exit Codes:
     check_2 = validation_details['check_2_admin_ack']
 
     target_minor = extract_minor_version(target)
+    # The ack may be satisfied by an alternate upgrade target; point the location
+    # link at the directory that satisfied the check (falls back to target).
+    ack_minor = check_2.get('satisfied_by') or target_minor
     mcc_wif_url = f"https://github.com/openshift/managed-cluster-config/tree/master/resources/wif/{target_minor}"
-    mcc_ack_url = f"https://github.com/openshift/managed-cluster-config/tree/master/deploy/osd-cluster-acks/wif/{target_minor}"
+    mcc_ack_url = f"https://github.com/openshift/managed-cluster-config/tree/master/deploy/osd-cluster-acks/wif/{ack_minor}"
 
     # Check GCP Marketplace Enablement
     log_info("\nChecking GCP Marketplace Enablement...")
@@ -727,6 +819,9 @@ Exit Codes:
                     log_success(f"  ✓ Changes appear in {unique_roles} role(s)")
             log_success(f"\nCHECK #4: GCP WIF Admin Acknowledgment [{check_2['status']}]")
             log_success(f"  Location: {mcc_ack_url}")
+            candidate_minors = check_2.get('candidate_minors') or []
+            if len(candidate_minors) > 1 and check_2.get('satisfied_by'):
+                log_success(f"  ✓ Satisfied by wif/{check_2['satisfied_by']}/ (candidates: {', '.join(candidate_minors)})")
             log_success(f"  ✓ config.yaml: baseline version {check_2['actual_baseline']} matches expected")
             log_success(f"  ✓ CloudCredential: upgrade version validated")
 

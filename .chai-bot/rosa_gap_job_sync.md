@@ -19,18 +19,26 @@ Follow global scheduled-task rules. Always end with `send_response(mode="report"
 2. Fetch `https://raw.githubusercontent.com/openshift/release/main/ci-operator/config/openshift-online/rosa-gap-analysis/openshift-online-rosa-gap-analysis-main__periodics.yaml`.
    Existing jobs = every `- as: nightly-(\d+)-(\d+)` entry, with its `cron:`
    minute and hour.
-3. A version is **missing** when it has no `nightly-X-Y` entry. Comparison is
-   **per major**: a version is older-than-tracked only when it is ≤ the newest
-   tracked minor **of its own major**. Example: with jobs tracked for
-   4.19–4.22 and 5.0, the missing set is 4.23 (newer than 4.22 — the 5.0 job
-   does not make it older), 5.1, and 5.2 (same major as 5.0). All three
-   onboard in **one PR**. Two guards:
+3. A version is **onboardable** only when, in addition to its nightly
+   payloads, it has RC payloads in its major's stable stream — at least one
+   `X.Y.0-rc.*` entry in the `{major}-stable` stream of the accepted API
+   response from step 1 (no extra fetch). Nightly-only versions are
+   pre-release-cycle: skip them silently, and do not report them as new
+   majors. Example: 4.23 has rc.0–rc.2 in 4-stable and 5.1 has rc.0–rc.2 in
+   5-stable, so both are onboardable; 5.2 has nightlies but no RCs, so it
+   stays excluded until its first RC lands.
+4. A version is **missing** when it is onboardable and has no `nightly-X-Y`
+   entry. Comparison is **per major**: a version is older-than-tracked only
+   when it is ≤ the newest tracked minor **of its own major**. Example: with
+   jobs tracked for 4.20–4.22 and 5.0, the missing set is 4.23 (newer than
+   4.22 — the 5.0 job does not make it older) and 5.1 (newer than 5.0).
+   Both onboard in **one PR**. Two guards:
    - **New major** (its major has no jobs at all, e.g. 6.0): **skip** — major
      onboarding is manual by design. Report it in the Slack message.
    - **Older than tracked** (per-major rule above): **ignore**. The accepted
      API retains EOL streams (4.11–4.18) with live payloads; we never
      backfill.
-4. Cron slots: sort the missing versions **ascending**, then starting from the
+5. Cron slots: sort the missing versions **ascending**, then starting from the
    latest existing cron give each the previous slot plus 30 minutes (counting
    slots assigned earlier in this same run, so multiple versions get distinct
    slots); if a slot passes 23:30, use the earliest free 30-minute slot from

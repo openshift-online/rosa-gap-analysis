@@ -83,6 +83,11 @@ the guards removed every version, post the report and stop here:
    - Verify the file still parses:
      `python3 -c 'import yaml,sys; yaml.safe_load(open(sys.argv[1]))' <file>`.
      On failure, stop — no push, no PR.
+   - **Template-corruption guard**: run `grep -nF '$[' <file>`. Any match
+     means the rendered entries corrupted the template's `${...}` sequences
+     (bash would treat `$[...]` as arithmetic expansion and the job would
+     fail at its first command). Fix the entries to match the template
+     exactly before proceeding; if unfixable, stop — no push, no PR.
    - Regenerate the job YAML with the release repo's generators. Run these
      exact commands from the release clone root — do not improvise:
 
